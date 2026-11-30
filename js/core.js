@@ -169,13 +169,17 @@ window.VS = {
       });
       return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
     }
-    if (s.type === 'text') {
+   if (s.type === 'text') {
       const fs = s.fontSize || 32;
-      const w = Math.max(24, (s.text || '文字').length * fs * 0.65);
+      const ls = s.letterSpacing || 0;
+      const len = Array.from(s.text || '文字').length;
+      if (s.writingMode === 'vertical-rl') {
+        const h = Math.max(24, len * (fs * 1.1 + ls));
+        return { x: s.x - fs * 0.6, y: s.y, width: fs * 1.2, height: h };
+      }
+      const w = Math.max(24, len * (fs * 0.65 + ls));
       return { x: s.x, y: s.y - fs * 0.85, width: w, height: fs * 1.15 };
     }
-    return { x: 0, y: 0, width: 0, height: 0 };
-  },
 
   getSelectionBBox(ids = this.state.selectedIds) {
     if (ids.length === 0) return null;

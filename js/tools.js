@@ -975,12 +975,17 @@ window.VS.modules.tools = {
       this.vs.renderAll();
     });
 
-    this.vs.dom.viewport.addEventListener('wheel', (e) => {
-      e.preventDefault();
+    // 綁定在整個畫布容器（含尺標與視口），防止游標偏離導致瀏覽器搶走 Ctrl+滾輪縮放
+    const wheelTarget = document.getElementById('canvasContainer') || this.vs.dom.viewport;
+    wheelTarget.addEventListener('wheel', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
         this.zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 0.89);
       } else {
-        s.panX -= e.deltaX; s.panY -= e.deltaY;
+        e.preventDefault();
+        s.panX -= e.deltaX;
+        s.panY -= e.deltaY;
         this.vs.updateTransform();
       }
     }, { passive: false });

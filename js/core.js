@@ -169,7 +169,7 @@ window.VS = {
       });
       return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
     }
-   if (s.type === 'text') {
+    if (s.type === 'text') {
       const fs = s.fontSize || 32;
       const ls = s.letterSpacing || 0;
       const len = Array.from(s.text || '文字').length;
@@ -180,6 +180,8 @@ window.VS = {
       const w = Math.max(24, len * (fs * 0.65 + ls));
       return { x: s.x, y: s.y - fs * 0.85, width: w, height: fs * 1.15 };
     }
+    return { x: 0, y: 0, width: 0, height: 0 };
+  },
 
   getSelectionBBox(ids = this.state.selectedIds) {
     if (ids.length === 0) return null;
@@ -311,6 +313,7 @@ window.VS = {
       }
 
       if (s.pathRefId) {
+        // 沿著路徑排列文字 (Type on a Path)
         const tp = document.createElementNS('http://www.w3.org/2000/svg', 'textPath');
         tp.setAttribute('href', `#path_def_${s.pathRefId}`);
         tp.setAttribute('startOffset', `${s.pathOffset || 0}%`);
@@ -321,7 +324,6 @@ window.VS = {
         el.setAttribute('y', s.y);
         el.textContent = s.text || '輸入文字';
       }
-    }
     }
 
     if (!el) return null;
@@ -361,12 +363,10 @@ window.VS = {
 
   renderArtwork() {
     const s = this.state;
-    // 清空動態 Defs（保留 gridPattern）
     Array.from(this.dom.svgDefs.children).forEach(ch => {
       if (ch.id !== 'gridPattern') ch.remove();
     });
 
-    // 註冊被「路徑文字」參照的路徑定義
     s.shapes.forEach(item => {
       if (s.shapes.some(t => t.pathRefId === item.id)) {
         const defPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -376,7 +376,6 @@ window.VS = {
       }
     });
 
-    // 建立剪裁遮罩 (clipPath) 群組容器
     const clipContainers = {};
     s.shapes.forEach(item => {
       if (item.isClipMask && item.clipGroupId) {
@@ -395,7 +394,6 @@ window.VS = {
       }
     });
 
-    // 清除舊的非遮罩直接子元素
     Array.from(this.dom.artworkLayer.children).forEach(ch => {
       if (!Object.values(clipContainers).includes(ch)) ch.remove();
     });
@@ -406,7 +404,6 @@ window.VS = {
       if (!el) return;
 
       if (item.isClipMask) {
-        // 遮罩路徑本身維持透明但可被點選，外框檢視時顯示輪廓
         el.setAttribute('fill', 'transparent');
         el.setAttribute('stroke', s.outlineView ? '#2680eb' : 'none');
         this.dom.artworkLayer.appendChild(el);
@@ -501,7 +498,7 @@ window.VS = {
     });
   },
 
-applyColorChange(target, color, recordHistory = true) {
+  applyColorChange(target, color, recordHistory = true) {
     const s = this.state;
     if (target === 'fill') s.currentFill = color;
     else s.currentStroke = color;
@@ -554,7 +551,6 @@ applyColorChange(target, color, recordHistory = true) {
     const bbox = this.getSelectionBBox();
     const first = s.selectedIds.length > 0 ? s.shapes.find(item => item.id === s.selectedIds[0]) : null;
 
-    // 嵌入圖片時顯示「影像描圖」面板
     const traceBox = document.getElementById('imageTraceProps');
     if (traceBox) traceBox.style.display = (first && first.type === 'image') ? 'block' : 'none';
 
@@ -614,7 +610,6 @@ applyColorChange(target, color, recordHistory = true) {
   },
 
   bindCoreUI() {
-    // 右側頁籤切換
     document.querySelectorAll('.panel-tab').forEach(tab => {
       tab.addEventListener('click', () => {
         document.querySelectorAll('.panel-tab').forEach(t => t.classList.remove('active'));
@@ -651,7 +646,8 @@ applyColorChange(target, color, recordHistory = true) {
     document.getElementById('btnZoomIn').addEventListener('click', () => { this.state.zoom = Math.min(8, this.state.zoom * 1.25); this.updateTransform(); });
     document.getElementById('btnZoomOut').addEventListener('click', () => { this.state.zoom = Math.max(0.1, this.state.zoom * 0.8); this.updateTransform(); });
     document.getElementById('btnZoomFit').addEventListener('click', () => this.centerArtboard());
-    // 填色顏色選擇器（即時預覽 + 放開時存入歷史紀錄）
+
+    // 填色顏色選擇器
     const inpFill = document.getElementById('inpFillColor');
     if (inpFill) {
       inpFill.addEventListener('input', (e) => {
@@ -664,7 +660,7 @@ applyColorChange(target, color, recordHistory = true) {
       });
     }
 
-    // 筆畫顏色選擇器（即時預覽 + 放開時存入歷史紀錄）
+    // 筆畫顏色選擇器
     const inpStroke = document.getElementById('inpStrokeColor');
     if (inpStroke) {
       inpStroke.addEventListener('input', (e) => {

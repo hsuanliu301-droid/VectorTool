@@ -70,7 +70,6 @@ window.VS.modules.tools = {
     if (n < 3 && !closed) return null;
     if (!closed && (idx === 0 || idx === n - 1)) return null;
     const curr = points[idx];
-    // 若該點已有曲線控制柄則視為平滑點，不顯示尖角圓角鈕
     if ((curr.inX !== undefined && Math.hypot(curr.inX - curr.x, curr.inY - curr.y) > 2) ||
         (curr.outX !== undefined && Math.hypot(curr.outX - curr.x, curr.outY - curr.y) > 2)) {
       return null;
@@ -161,7 +160,7 @@ window.VS.modules.tools = {
       });
     }
 
-    // 2. 選取工具 (V) 邊界框與 8 個縮放控制點 (直接選取 A 時隱藏避免誤觸)
+    // 2. 選取工具 (V) 邊界框與 8 個縮放控制點
     if (activeTool === 'select' && s.selectedIds.length > 0) {
       const bbox = this.vs.getSelectionBBox();
       if (bbox) {
@@ -172,7 +171,6 @@ window.VS.modules.tools = {
         box.setAttribute('stroke-width', 1.2 * invZ);
         layer.appendChild(box);
 
-        // 若有指定關鍵物件，繪製粗橘框標示
         if (s.keyObjectId && s.selectedIds.includes(s.keyObjectId) && s.selectedIds.length > 1) {
           const kObj = s.shapes.find(item => item.id === s.keyObjectId);
           if (kObj) {
@@ -225,7 +223,6 @@ window.VS.modules.tools = {
             this.drawBezierHandles(pt, invZ, shape.id, idx);
           }
 
-          // 若為尖角錨點，在內角平分線處繪製「即時圓角小圓點」
           const cornerInfo = this.getCornerBisector(shape.points, idx, shape.closed);
           if (cornerInfo && cornerInfo.maxRadius > 3) {
             const offset = Math.min(16 * invZ, cornerInfo.maxRadius * 0.7);
@@ -248,7 +245,6 @@ window.VS.modules.tools = {
             layer.appendChild(cDot);
           }
 
-          // 錨點方塊
           const sz = 7 * invZ;
           const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
           anchor.setAttribute('x', pt.x - sz / 2); anchor.setAttribute('y', pt.y - sz / 2);
@@ -531,7 +527,7 @@ window.VS.modules.tools = {
         return;
       }
 
-      // 形狀建立程式工具 (Shift + M)：點擊或拖曳合併，Alt+點擊削去
+      // 形狀建立程式工具 (Shift + M)
       if (activeTool === 'shapebuilder') {
         const hitId = this.findTopShapeAt(e.target);
         if (hitId && e.altKey) {
@@ -563,7 +559,7 @@ window.VS.modules.tools = {
         return;
       }
 
-      // 直接選取工具 (A)：即時圓角小圓點 / 貝茲控制桿 / 錨點拖曳
+      // 直接選取工具 (A)
       if (activeTool === 'direct') {
         if (e.target.dataset.cornerShape) {
           this.dragSession = {
@@ -629,7 +625,6 @@ window.VS.modules.tools = {
           const hitShape = s.shapes.find(item => item.id === hitId);
           if (!hitShape || hitShape.locked) return;
 
-          // 若未進入隔離模式，群組/遮罩整體選取
           let groupIds = [hitId];
           if (!s.isolatedGroupId) {
             if (hitShape.groupId) groupIds = s.shapes.filter(item => item.groupId === hitShape.groupId).map(item => item.id);
@@ -640,14 +635,12 @@ window.VS.modules.tools = {
             if (s.selectedIds.includes(hitId)) s.selectedIds = s.selectedIds.filter(id => !groupIds.includes(id));
             else s.selectedIds = Array.from(new Set([...s.selectedIds, ...groupIds]));
           } else if (s.selectedIds.includes(hitId) && s.selectedIds.length > 1) {
-            // 再次點擊已選取群組中的某物件 -> 設為「關鍵物件 (Key Object)」
             s.keyObjectId = hitId;
           } else {
             s.selectedIds = groupIds;
             s.keyObjectId = hitId;
           }
 
-          // Alt + 拖曳原地複製
           if (e.altKey) {
             const clones = [];
             s.selectedIds.forEach(id => {
@@ -679,7 +672,7 @@ window.VS.modules.tools = {
         return;
       }
 
-      // 鋼筆工具 (P)：支援 Alt 單擊前一個錨點收起單側手柄
+      // 鋼筆工具 (P)
       if (activeTool === 'pen') {
         if (!s.penPath) {
           s.penPath = { points: [{ x: pt.x, y: pt.y }] };
@@ -718,7 +711,7 @@ window.VS.modules.tools = {
         return;
       }
 
-      // 文字工具 (T)：點擊路徑建立路徑文字，點擊畫布建立一般文字
+      // 文字工具 (T)
       if (activeTool === 'text' && this.vs.modules.typography) {
         const hitId = this.findTopShapeAt(e.target);
         this.vs.modules.typography.createTextAt(pt, hitId);
@@ -764,7 +757,6 @@ window.VS.modules.tools = {
 
       if (ds.mode === 'move') {
         let dx = pt.x - ds.startPt.x, dy = pt.y - ds.startPt.y;
-        // Shift + 拖曳：鎖定水平 / 垂直 / 45° 軸向
         if (e.shiftKey) {
           const angle = Math.atan2(dy, dx);
           const snapped = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
@@ -905,14 +897,12 @@ window.VS.modules.tools = {
         return;
       }
 
-      // 拖曳即時圓角小圓點預覽
       if (ds.mode === 'dragCorner') {
         const obj = s.shapes.find(item => item.id === ds.shapeId);
         if (!obj) return;
         obj.points = JSON.parse(JSON.stringify(ds.origPoints));
         const radius = Math.hypot(pt.x - ds.startPt.x, pt.y - ds.startPt.y);
         if (e.shiftKey) {
-          // Shift 同步所有尖角圓角
           for (let i = obj.points.length - 1; i >= 0; i--) {
             this.applyCornerRadiusToPoint(obj, i, radius);
           }
@@ -955,7 +945,30 @@ window.VS.modules.tools = {
           return !(b.x + b.width < r.x || b.x > r.x + r.width || b.y + b.height < r.y || b.y > r.y + r.height);
         }).map(item => item.id);
         this.vs.state.selectedIds = Array.from(new Set([...this.vs.state.selectedIds, ...hits]));
-      } else if (['resize', 'createShape', 'pencilDraw', 'dragAnchor', 'dragKnob', 'dragCorner'].includes(ds.mode)) {
+      } else if (ds.mode === 'createShape') {
+        const obj = this.vs.state.shapes.find(item => item.id === ds.shapeId);
+        // 過濾誤點擊產生的極小形狀（寬高皆小於 3px 或線段長度小於 3px）
+        const isTooSmall = obj && (
+          obj.type === 'line'
+            ? Math.hypot(obj.x2 - obj.x1, obj.y2 - obj.y1) < 3
+            : (obj.width < 3 && obj.height < 3)
+        );
+        if (isTooSmall) {
+          this.vs.state.shapes = this.vs.state.shapes.filter(item => item.id !== ds.shapeId);
+          this.vs.state.selectedIds = [];
+        } else {
+          this.vs.pushHistory();
+        }
+      } else if (ds.mode === 'pencilDraw') {
+        const obj = this.vs.state.shapes.find(item => item.id === ds.shapeId);
+        // 過濾鉛筆工具單純點擊產生的單點黑點
+        if (obj && (!obj.points || obj.points.length < 2)) {
+          this.vs.state.shapes = this.vs.state.shapes.filter(item => item.id !== ds.shapeId);
+          this.vs.state.selectedIds = [];
+        } else {
+          this.vs.pushHistory();
+        }
+      } else if (['resize', 'dragAnchor', 'dragKnob', 'dragCorner'].includes(ds.mode)) {
         this.vs.pushHistory();
       }
       this.dragSession = null;

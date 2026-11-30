@@ -3,651 +3,99 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Vector Studio — 向量繪圖工作室</title>
-<style>
-  :root {
-    --bg-app: #1e1e1e;
-    --bg-panel: #262626;
-    --bg-panel-header: #2d2d2d;
-    --bg-hover: #383838;
-    --bg-active: #1473e6;
-    --border-color: #3a3a3a;
-    --text-primary: #e8e8e8;
-    --text-secondary: #a0a0a0;
-    --accent: #2680eb;
-    --guide-color: #ff2a85;
-  }
-
-  * {
-    box-sizing: border-box;
-    user-select: none;
-    -webkit-user-select: none;
-  }
-
-  body {
-    margin: 0;
-    padding: 0;
-    background: var(--bg-app);
-    color: var(--text-primary);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
-    font-size: 12px;
-    height: 100vh;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  /* Top Menu & Control Bar */
-  .topbar {
-    height: 36px;
-    background: var(--bg-panel);
-    border-bottom: 1px solid var(--border-color);
-    display: flex;
-    align-items: center;
-    padding: 0 12px;
-    gap: 10px;
-    z-index: 20;
-  }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: 700;
-    font-size: 13px;
-    color: #ff9a00;
-    margin-right: 8px;
-  }
-
-  .brand-badge {
-    background: #330000;
-    border: 1.5px solid #ff9a00;
-    color: #ff9a00;
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-size: 11px;
-    font-weight: 800;
-  }
-
-  .menu-btn {
-    background: transparent;
-    border: 1px solid transparent;
-    color: var(--text-primary);
-    padding: 4px 8px;
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 12px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .menu-btn:hover {
-    background: var(--bg-hover);
-  }
-
-  .menu-btn.primary {
-    background: var(--accent);
-    color: #fff;
-  }
-
-  .menu-btn.primary:hover {
-    background: #1473e6;
-  }
-
-  .divider-v {
-    width: 1px;
-    height: 18px;
-    background: var(--border-color);
-    margin: 0 2px;
-  }
-
-  .spacer {
-    flex: 1;
-  }
-
-  .zoom-control {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    background: #1a1a1a;
-    border: 1px solid var(--border-color);
-    border-radius: 4px;
-    padding: 2px 6px;
-  }
-
-  .zoom-control button {
-    background: none;
-    border: none;
-    color: var(--text-primary);
-    cursor: pointer;
-    padding: 0 4px;
-    font-size: 13px;
-  }
-
-  /* Main Workspace */
-  .workspace {
-    flex: 1;
-    display: flex;
-    overflow: hidden;
-    position: relative;
-  }
-
-  /* Left Toolbar */
-  .toolbar {
-    width: 46px;
-    background: var(--bg-panel);
-    border-right: 1px solid var(--border-color);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 8px 0;
-    gap: 4px;
-    z-index: 15;
-  }
-
-  .tool-btn {
-    width: 34px;
-    height: 34px;
-    border-radius: 5px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--text-primary);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    position: relative;
-  }
-
-  .tool-btn:hover {
-    background: var(--bg-hover);
-  }
-
-  .tool-btn.active {
-    background: var(--bg-active);
-    color: #fff;
-  }
-
-  .tool-btn svg {
-    width: 17px;
-    height: 17px;
-    stroke: currentColor;
-    fill: none;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .tool-shortcut-tag {
-    position: absolute;
-    bottom: 2px;
-    right: 3px;
-    font-size: 8px;
-    opacity: 0.75;
-    font-weight: 600;
-  }
-
-  /* Fill & Stroke Widget in Toolbar */
-  .color-widget {
-    margin-top: 8px;
-    width: 36px;
-    height: 36px;
-    position: relative;
-  }
-
-  .swatch-box {
-    width: 22px;
-    height: 22px;
-    border: 1.5px solid #888;
-    position: absolute;
-    cursor: pointer;
-    border-radius: 2px;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.5);
-  }
-
-  .swatch-box.focused {
-    outline: 2px solid var(--accent);
-    z-index: 3 !important;
-  }
-
-  #fillSwatchBox {
-    top: 0;
-    left: 0;
-    background: #ffffff;
-    z-index: 2;
-  }
-
-  #strokeSwatchBox {
-    bottom: 0;
-    right: 0;
-    background: #000000;
-    z-index: 1;
-  }
-
-  #strokeSwatchBox::after {
-    content: "";
-    position: absolute;
-    inset: 4px;
-    background: var(--bg-panel);
-  }
-
-  .none-slash {
-    background: linear-gradient(to top left, transparent calc(50% - 1px), #ff3b30 50%, transparent calc(50% + 1px)), #fff !important;
-  }
-
-  .mini-color-actions {
-    display: flex;
-    justify-content: space-between;
-    width: 34px;
-    margin-top: 4px;
-  }
-
-  .mini-btn {
-    width: 15px;
-    height: 15px;
-    background: #333;
-    border: 1px solid #555;
-    color: #ddd;
-    font-size: 9px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    border-radius: 2px;
-    padding: 0;
-  }
-
-  .mini-btn:hover {
-    background: #444;
-  }
-
-  /* Canvas Viewport */
-  .canvas-viewport {
-    flex: 1;
-    background: #141414;
-    position: relative;
-    overflow: hidden;
-    cursor: default;
-  }
-
-  #mainSvg {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-
-  /* Right Inspector Panel */
-  .inspector {
-    width: 268px;
-    background: var(--bg-panel);
-    border-left: 1px solid var(--border-color);
-    display: flex;
-    flex-direction: column;
-    z-index: 15;
-  }
-
-  .panel-tabs {
-    display: flex;
-    background: var(--bg-panel-header);
-    border-bottom: 1px solid var(--border-color);
-  }
-
-  .panel-tab {
-    flex: 1;
-    padding: 8px;
-    text-align: center;
-    cursor: pointer;
-    color: var(--text-secondary);
-    font-weight: 600;
-    border-bottom: 2px solid transparent;
-  }
-
-  .panel-tab.active {
-    color: var(--text-primary);
-    border-bottom-color: var(--accent);
-    background: var(--bg-panel);
-  }
-
-  .panel-content {
-    flex: 1;
-    overflow-y: auto;
-    padding: 12px;
-    display: none;
-  }
-
-  .panel-content.active {
-    display: block;
-  }
-
-  .prop-section {
-    margin-bottom: 14px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--border-color);
-  }
-
-  .prop-section:last-child {
-    border-bottom: none;
-  }
-
-  .prop-title {
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--text-secondary);
-    margin-bottom: 8px;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-  }
-
-  .prop-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-  }
-
-  .input-group {
-    display: flex;
-    align-items: center;
-    background: #1b1b1b;
-    border: 1px solid var(--border-color);
-    border-radius: 4px;
-    padding: 3px 6px;
-  }
-
-  .input-group label {
-    color: var(--text-secondary);
-    font-size: 11px;
-    margin-right: 6px;
-    min-width: 14px;
-  }
-
-  .input-group input[type="number"],
-  .input-group input[type="text"] {
-    width: 100%;
-    background: transparent;
-    border: none;
-    color: var(--text-primary);
-    font-size: 12px;
-    outline: none;
-  }
-
-  .color-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 8px;
-  }
-
-  .color-picker-wrap {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  input[type="color"] {
-    width: 26px;
-    height: 22px;
-    border: 1px solid #555;
-    background: none;
-    padding: 0;
-    cursor: pointer;
-    border-radius: 3px;
-  }
-
-  .action-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 4px;
-  }
-
-  .icon-action-btn {
-    background: #1f1f1f;
-    border: 1px solid var(--border-color);
-    color: var(--text-primary);
-    padding: 5px;
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 11px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .icon-action-btn:hover {
-    background: var(--bg-hover);
-  }
-
-  .pathfinder-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
-  }
-
-  /* Layers List */
-  .layer-item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 8px;
-    border-radius: 4px;
-    background: #1f1f1f;
-    border: 1px solid transparent;
-    margin-bottom: 4px;
-    cursor: pointer;
-  }
-
-  .layer-item.selected {
-    border-color: var(--accent);
-    background: rgba(38, 128, 235, 0.18);
-  }
-
-  .layer-name {
-    flex: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .layer-btn {
-    background: none;
-    border: none;
-    color: var(--text-secondary);
-    cursor: pointer;
-    padding: 2px 4px;
-    font-size: 11px;
-  }
-
-  .layer-btn:hover {
-    color: #fff;
-  }
-
-  /* Status Bar */
-  .statusbar {
-    height: 24px;
-    background: var(--bg-panel);
-    border-top: 1px solid var(--border-color);
-    display: flex;
-    align-items: center;
-    padding: 0 12px;
-    font-size: 11px;
-    color: var(--text-secondary);
-    gap: 16px;
-  }
-
-  /* Modal */
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.65);
-    display: none;
-    align-items: center;
-    justify-content: center;
-    z-index: 100;
-  }
-
-  .modal-backdrop.open {
-    display: flex;
-  }
-
-  .modal-box {
-    background: var(--bg-panel);
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    width: 560px;
-    max-width: 92vw;
-    max-height: 82vh;
-    display: flex;
-    flex-direction: column;
-    box-shadow: 0 12px 36px rgba(0,0,0,0.6);
-  }
-
-  .modal-header {
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--border-color);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-weight: 700;
-    font-size: 14px;
-  }
-
-  .modal-body {
-    padding: 16px;
-    overflow-y: auto;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px 20px;
-  }
-
-  .shortcut-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 4px 0;
-    border-bottom: 1px solid #303030;
-  }
-
-  kbd {
-    background: #181818;
-    border: 1px solid #4a4a4a;
-    border-radius: 3px;
-    padding: 1px 6px;
-    font-family: monospace;
-    font-size: 11px;
-    color: #fff;
-  }
-
-  /* Selection & Handle Styles */
-  .bbox-rect {
-    fill: none;
-    stroke: #2680eb;
-    stroke-width: 1;
-    pointer-events: none;
-  }
-
-  .resize-handle {
-    fill: #ffffff;
-    stroke: #2680eb;
-    stroke-width: 1.5;
-    cursor: nwse-resize;
-  }
-
-  .anchor-point {
-    fill: #ffffff;
-    stroke: #2680eb;
-    stroke-width: 1.5;
-    cursor: move;
-  }
-
-  .anchor-point.active-pt {
-    fill: #2680eb;
-    stroke: #ffffff;
-  }
-
-  .bezier-handle-line {
-    stroke: #2680eb;
-    stroke-width: 1;
-    pointer-events: none;
-  }
-
-  .bezier-handle-knob {
-    fill: #2680eb;
-    stroke: #ffffff;
-    stroke-width: 1;
-    cursor: pointer;
-  }
-
-  .smart-guide {
-    stroke: var(--guide-color);
-    stroke-width: 1;
-    stroke-dasharray: 3 3;
-    pointer-events: none;
-  }
-</style>
+<title>Vector Studio — 專業向量繪圖工作室</title>
+<link rel="stylesheet" href="css/studio.css" />
+<!-- 開源向量與文字外框引擎 (CDN) -->
+<script src="https://unpkg.com/paper@0.12.18/dist/paper-core.min.js"></script>
+<script src="https://unpkg.com/opentype.js@1.3.4/dist/opentype.min.js"></script>
+<script src="https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 </head>
 <body>
 
-  <!-- Top Bar -->
+  <!-- 頂部功能選單列 -->
   <div class="topbar">
     <div class="brand">
       <span class="brand-badge">Ai</span>
       <span>Vector Studio</span>
     </div>
 
-    <button class="menu-btn" id="btnNewDoc" title="清空畫布">新建畫布</button>
-    <button class="menu-btn" id="btnImportSvg">匯入 SVG</button>
-    <input type="file" id="svgFileInput" accept=".svg" style="display:none" />
+    <button class="menu-btn" id="btnNewDoc" title="清空畫布新建文件">新建</button>
+    <button class="menu-btn" id="btnOpenProject" title="開啟可繼續編輯的 .vsai 工作檔">開啟專案</button>
+    <button class="menu-btn" id="btnSaveProject" title="儲存為日後可繼續編輯的 .vsai 工作檔">儲存專案 (.vsai)</button>
+    <input type="file" id="projectFileInput" accept=".vsai,.json" style="display:none" />
+
+    <div class="divider-v"></div>
+
+    <button class="menu-btn" id="btnImportFile" title="匯入外部 SVG 向量檔或置入點陣圖片">置入圖檔 / SVG</button>
+    <input type="file" id="assetFileInput" accept=".svg,.png,.jpg,.jpeg,.webp" style="display:none" />
 
     <div class="divider-v"></div>
 
     <button class="menu-btn" id="btnUndo" title="復原 (Ctrl/Cmd + Z)">復原</button>
     <button class="menu-btn" id="btnRedo" title="重做 (Ctrl/Cmd + Shift + Z)">重做</button>
-    <button class="menu-btn" id="btnGroup" title="群組 (Ctrl/Cmd + G)">群組</button>
-    <button class="menu-btn" id="btnUngroup" title="解散群組 (Ctrl/Cmd + Shift + G)">解散群組</button>
+    <button class="menu-btn" id="btnGroup" title="群組 (Ctrl + G)">群組</button>
+    <button class="menu-btn" id="btnUngroup" title="解散群組 (Ctrl + Shift + G)">解散</button>
+    <button class="menu-btn" id="btnClipMask" title="製作剪裁遮罩 (Ctrl + 7)">遮罩</button>
+    <button class="menu-btn" id="btnReleaseMask" title="釋放剪裁遮罩 (Ctrl + Alt + 7)">釋放遮罩</button>
 
     <div class="divider-v"></div>
 
-    <label style="display:flex;align-items:center;gap:4px;cursor:pointer;color:var(--text-secondary);">
-      <input type="checkbox" id="chkSmartGuides" checked />
-      智慧參考線 (Ctrl+U)
+    <label class="chk-label" title="顯示/隱藏尺標 (Ctrl + R)">
+      <input type="checkbox" id="chkRulers" checked /> 尺標
+    </label>
+    <label class="chk-label" title="開啟/關閉智慧參考線 (Ctrl + U)">
+      <input type="checkbox" id="chkSmartGuides" checked /> 智慧參考線
+    </label>
+    <label class="chk-label" title="切換外框線骨架檢視 (Ctrl + Y)">
+      <input type="checkbox" id="chkOutlineView" /> 外框檢視
     </label>
 
     <div class="spacer"></div>
 
+    <!-- 隔離模式麵包屑提示列 -->
+    <div id="isolationBanner" class="isolation-banner" style="display:none;">
+      <span>🔒 隔離編輯模式（雙擊空白處或按 Esc 退出）</span>
+      <button id="btnExitIsolation">退出</button>
+    </div>
+
     <div class="zoom-control">
       <button id="btnZoomOut" title="縮小 (Ctrl + -)">−</button>
-      <span id="zoomLabel" style="min-width:42px;text-align:center;">100%</span>
+      <span id="zoomLabel" style="min-width:44px;text-align:center;">100%</span>
       <button id="btnZoomIn" title="放大 (Ctrl + +)">+</button>
       <button id="btnZoomFit" title="符合視窗 (Ctrl + 0)">符合</button>
     </div>
 
-    <button class="menu-btn" id="btnShortcuts">快捷鍵一覽</button>
-    <button class="menu-btn primary" id="btnExportSvg">匯出 SVG</button>
-    <button class="menu-btn" id="btnExportPng">匯出 PNG</button>
+    <button class="menu-btn" id="btnShortcuts">快捷鍵</button>
+    <button class="menu-btn primary" id="btnOpenExport">多格式匯出...</button>
   </div>
 
-  <!-- Workspace -->
+  <!-- 主工作區 -->
   <div class="workspace">
-    <!-- Left Toolbar -->
+    <!-- 左側繪圖工具箱 -->
     <div class="toolbar" id="toolbar">
-      <button class="tool-btn active" data-tool="select" title="選取工具 (V)">
+      <button class="tool-btn active" data-tool="select" title="選取工具 (V) — Alt+拖曳複製 / Shift+拖曳鎖定軸向">
         <svg viewBox="0 0 24 24"><path d="M5 3l14 9-6 2 3 6-2.5 1.2-3-6L5 20V3z" fill="currentColor" stroke="none"/></svg>
         <span class="tool-shortcut-tag">V</span>
       </button>
 
-      <button class="tool-btn" data-tool="direct" title="直接選取工具 / 編輯錨點 (A)">
+      <button class="tool-btn" data-tool="direct" title="直接選取工具 (A) — 編輯錨點、貝茲桿與即時圓角小圓點">
         <svg viewBox="0 0 24 24"><path d="M5 3l14 9-6 2 3 6-2.5 1.2-3-6L5 20V3z"/></svg>
         <span class="tool-shortcut-tag">A</span>
       </button>
 
-      <button class="tool-btn" data-tool="pen" title="鋼筆工具 / 貝茲曲線 (P)">
+      <button class="tool-btn" data-tool="pen" title="鋼筆工具 (P) — 點擊加點、拖曳拉弧、Alt點擊收起手柄">
         <svg viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>
         <span class="tool-shortcut-tag">P</span>
       </button>
 
-      <button class="tool-btn" data-tool="pencil" title="鉛筆工具 / 自由手繪 (N)">
+      <button class="tool-btn" data-tool="pencil" title="鉛筆工具 (N) — 自由手繪平滑路徑">
         <svg viewBox="0 0 24 24"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
         <span class="tool-shortcut-tag">N</span>
+      </button>
+
+      <button class="tool-btn" data-tool="shapebuilder" title="形狀建立程式工具 (Shift+M) — 拖曳合併區塊 / Alt點擊削去">
+        <svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="5"/><circle cx="15" cy="12" r="5"/><path d="M12 8v8M9 12h6"/></svg>
+        <span class="tool-shortcut-tag">⇧M</span>
       </button>
 
       <button class="tool-btn" data-tool="line" title="線段工具 (\)">
@@ -655,23 +103,28 @@
         <span class="tool-shortcut-tag">\</span>
       </button>
 
-      <button class="tool-btn" data-tool="rect" title="矩形工具 (M) — 按住 Shift 畫正方形">
+      <button class="tool-btn" data-tool="rect" title="矩形工具 (M) — Shift畫正方形">
         <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1"/></svg>
         <span class="tool-shortcut-tag">M</span>
       </button>
 
-      <button class="tool-btn" data-tool="ellipse" title="橢圓形工具 (L) — 按住 Shift 畫正圓">
+      <button class="tool-btn" data-tool="ellipse" title="橢圓形工具 (L) — Shift畫正圓">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>
         <span class="tool-shortcut-tag">L</span>
       </button>
 
-      <button class="tool-btn" data-tool="star" title="星形 / 多邊形工具">
+      <button class="tool-btn" data-tool="star" title="星形工具">
         <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
       </button>
 
-      <button class="tool-btn" data-tool="text" title="文字工具 (T)">
+      <button class="tool-btn" data-tool="text" title="文字工具 (T) — 點擊畫布輸入文字，或點擊路徑建立路徑文字">
         <svg viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
         <span class="tool-shortcut-tag">T</span>
+      </button>
+
+      <button class="tool-btn" data-tool="gradient" title="漸層工具 (G) — 在物件上拖曳調整漸層方向">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="6" y1="17" x2="18" y2="7"/><circle cx="6" cy="17" r="1.5"/><circle cx="18" cy="7" r="1.5"/></svg>
+        <span class="tool-shortcut-tag">G</span>
       </button>
 
       <button class="tool-btn" data-tool="eyedropper" title="滴管工具 (I)">
@@ -684,14 +137,14 @@
         <span class="tool-shortcut-tag">H</span>
       </button>
 
-      <button class="tool-btn" data-tool="zoom" title="縮放工具 (Z — Alt 點擊縮小)">
+      <button class="tool-btn" data-tool="zoom" title="縮放工具 (Z — Alt點擊縮小)">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
         <span class="tool-shortcut-tag">Z</span>
       </button>
 
-      <div class="divider-v" style="width:24px;height:1px;margin:6px 0;"></div>
+      <div class="divider-v" style="width:24px;height:1px;margin:4px 0;"></div>
 
-      <!-- Fill & Stroke Widget -->
+      <!-- 填色與筆畫切換器 -->
       <div class="color-widget" title="X 切換焦點 / Shift+X 互換顏色">
         <div id="fillSwatchBox" class="swatch-box focused" title="填色 (Fill)"></div>
         <div id="strokeSwatchBox" class="swatch-box" title="筆畫 (Stroke)"></div>
@@ -702,54 +155,110 @@
         <button class="mini-btn" id="btnSwapColors" title="互換填色與筆畫 (Shift+X)">⇄</button>
       </div>
       <div class="mini-color-actions">
-        <button class="mini-btn" id="btnNoneColor" title="設為無色 (/)" style="width:100%;color:#ff5e57;">無色 (/)</button>
+        <button class="mini-btn" id="btnSolidMode" title="純色填色 (<)">■</button>
+        <button class="mini-btn" id="btnGradMode" title="漸層填色 (>)">▤</button>
+        <button class="mini-btn" id="btnNoneColor" title="無色 (/)" style="color:#ff5e57;">/</button>
       </div>
     </div>
 
-    <!-- Main SVG Canvas -->
-    <div class="canvas-viewport" id="viewport">
-      <svg id="mainSvg" xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <pattern id="gridPattern" width="20" height="20" patternUnits="userSpaceOnUse">
-            <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#eeeeee" stroke-width="0.6" />
-          </pattern>
-        </defs>
-        <g id="worldGroup">
-          <!-- Artboard -->
-          <rect id="artboardBg" x="0" y="0" width="800" height="600" fill="#ffffff" />
-          <rect id="artboardGrid" x="0" y="0" width="800" height="600" fill="url(#gridPattern)" opacity="0.65" pointer-events="none" />
-          <!-- Artwork Layer -->
-          <g id="artworkLayer"></g>
-          <!-- Interactive Overlays -->
-          <g id="overlayLayer"></g>
-          <!-- Smart Guides -->
-          <g id="guidesLayer"></g>
-        </g>
-      </svg>
+    <!-- 中央畫布區（含上方與左側動態尺標） -->
+    <div class="canvas-container" id="canvasContainer">
+      <div class="ruler-corner" id="rulerCorner" title="切換單位 (px / mm)">px</div>
+      <canvas id="rulerTop" class="ruler-top"></canvas>
+      <canvas id="rulerLeft" class="ruler-left"></canvas>
+
+      <div class="canvas-viewport" id="viewport">
+        <svg id="mainSvg" xmlns="http://www.w3.org/2000/svg">
+          <defs id="svgDefs">
+            <pattern id="gridPattern" width="20" height="20" patternUnits="userSpaceOnUse">
+              <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#e6e6e6" stroke-width="0.6" />
+            </pattern>
+          </defs>
+          <g id="worldGroup">
+            <!-- 工作區域畫板 -->
+            <rect id="artboardBg" x="0" y="0" width="794" height="1123" fill="#ffffff" />
+            <rect id="artboardGrid" x="0" y="0" width="794" height="1123" fill="url(#gridPattern)" opacity="0.65" pointer-events="none" />
+            <!-- 印刷出血線 (預設隱藏) -->
+            <rect id="artboardBleed" x="-11.34" y="-11.34" width="816.68" height="1145.68" fill="none" stroke="#ff3b30" stroke-width="1" stroke-dasharray="4 3" opacity="0" pointer-events="none" />
+            <!-- 向量與圖片作品層 -->
+            <g id="artworkLayer"></g>
+            <!-- 使用者拉出的參考線層 -->
+            <g id="userGuidesLayer"></g>
+            <!-- 選取框、錨點、貝茲桿、圓角小圓點、漸層線互動層 -->
+            <g id="overlayLayer"></g>
+            <!-- 智慧吸附參考線 -->
+            <g id="guidesLayer"></g>
+          </g>
+        </svg>
+      </div>
     </div>
 
-    <!-- Right Inspector -->
+    <!-- 右側專業屬性與浮動功能面板 -->
     <div class="inspector">
       <div class="panel-tabs">
-        <div class="panel-tab active" data-tab="properties">屬性 (Properties)</div>
-        <div class="panel-tab" data-tab="layers">圖層 (Layers)</div>
+        <div class="panel-tab active" data-tab="properties">屬性</div>
+        <div class="panel-tab" data-tab="align-path">對齊/路徑</div>
+        <div class="panel-tab" data-tab="typography">字元/段落</div>
+        <div class="panel-tab" data-tab="layers">圖層/色票</div>
       </div>
 
-      <!-- Properties Tab -->
+      <!-- 頁籤 1：屬性 (工作區 / 變形 / 漸層與外觀 / 影像描圖) -->
       <div class="panel-content active" id="tab-properties">
-        <!-- Artboard Size -->
+        <!-- 1. 影像描圖面板 (僅在選取點陣圖片時顯示) -->
+        <div class="prop-section highlight-box" id="imageTraceProps" style="display:none;">
+          <div class="prop-title" style="color:#ff9a00;">🖼️ 影像描圖 (點陣轉向量)</div>
+          <p class="hint-text">目前為嵌入點陣原圖（可直接裁切遮罩或保持原圖匯出），若需編輯向量節點請點擊下方轉換：</p>
+          <div class="input-group" style="margin-bottom:6px;">
+            <label style="min-width:52px;">預設模式</label>
+            <select id="selTracePreset" class="dark-select">
+              <option value="bw">黑白 Logo (單色高對比)</option>
+              <option value="color3">3 色簡約向量插畫</option>
+              <option value="color6" selected>6 色標準向量插畫</option>
+              <option value="color16">16 色高細節插畫</option>
+            </select>
+          </div>
+          <div class="prop-grid" style="margin-bottom:6px;">
+            <div class="input-group"><label>平滑</label><input type="number" id="inpTraceSmooth" value="1" min="0" max="5" step="0.5" /></div>
+            <label class="chk-label"><input type="checkbox" id="chkTraceIgnoreWhite" checked /> 忽略白底</label>
+          </div>
+          <button class="menu-btn primary" id="btnExpandTrace" style="width:100%;justify-content:center;">✨ 展開為可編輯向量路徑</button>
+        </div>
+
+        <!-- 2. 工作區域設定 (A4/A3/B4/B5/自訂/直橫向/單位/出血) -->
         <div class="prop-section" id="artboardProps">
           <div class="prop-title">工作區域 (Artboard)</div>
-          <div class="prop-grid">
-            <div class="input-group"><label>W</label><input type="number" id="inpArtW" value="800" min="50" /></div>
-            <div class="input-group"><label>H</label><input type="number" id="inpArtH" value="600" min="50" /></div>
+          <div style="display:flex;gap:4px;margin-bottom:6px;">
+            <select id="selArtPreset" class="dark-select" style="flex:1;">
+              <option value="A4" selected>A4 (210 × 297 mm)</option>
+              <option value="A3">A3 (297 × 420 mm)</option>
+              <option value="A5">A5 (148 × 210 mm)</option>
+              <option value="B4">B4 JIS (257 × 364 mm)</option>
+              <option value="B5">B5 JIS (182 × 257 mm)</option>
+              <option value="CARD">名片 (90 × 54 mm)</option>
+              <option value="IG">社群貼文 (1080 × 1080 px)</option>
+              <option value="FHD">簡報螢幕 (1920 × 1080 px)</option>
+              <option value="CUSTOM">自訂尺寸 (Custom)</option>
+            </select>
+            <button class="icon-action-btn" id="btnOrientPortrait" title="直向 (Portrait)">▯</button>
+            <button class="icon-action-btn" id="btnOrientLandscape" title="橫向 (Landscape)">▭</button>
+          </div>
+          <div class="prop-grid" style="margin-bottom:6px;">
+            <div class="input-group"><label>W</label><input type="number" id="inpArtW" value="210" step="1" /><span class="unit-tag">mm</span></div>
+            <div class="input-group"><label>H</label><input type="number" id="inpArtH" value="297" step="1" /><span class="unit-tag">mm</span></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <label class="chk-label"><input type="checkbox" id="chkShowBleed" /> 顯示 3mm 印刷出血線</label>
+            <select id="selUnit" class="dark-select" style="width:62px;">
+              <option value="mm" selected>mm</option>
+              <option value="px">px</option>
+            </select>
           </div>
         </div>
 
-        <!-- Transform -->
+        <!-- 3. 物件變形與幾何操作 -->
         <div class="prop-section" id="transformProps">
-          <div class="prop-title">變形 (Transform)</div>
-          <div class="prop-grid">
+          <div class="prop-title">變形與鏡射 (Transform)</div>
+          <div class="prop-grid" style="margin-bottom:6px;">
             <div class="input-group"><label>X</label><input type="number" id="inpX" step="1" /></div>
             <div class="input-group"><label>Y</label><input type="number" id="inpY" step="1" /></div>
             <div class="input-group"><label>W</label><input type="number" id="inpW" min="1" step="1" /></div>
@@ -757,101 +266,318 @@
             <div class="input-group"><label>↻</label><input type="number" id="inpRot" step="1" placeholder="0°" /></div>
             <div class="input-group"><label>圓角</label><input type="number" id="inpRx" min="0" step="1" placeholder="0" /></div>
           </div>
+          <div class="action-grid">
+            <button class="icon-action-btn" id="btnFlipH" title="水平鏡射翻轉">⇆ 水平</button>
+            <button class="icon-action-btn" id="btnFlipV" title="垂直鏡射翻轉">⇅ 垂直</button>
+            <button class="icon-action-btn" id="btnOutlineStroke" title="將筆畫粗細轉換為封閉外框面積">筆畫轉框</button>
+            <button class="icon-action-btn" id="btnDupRepeat" title="再次變形/複製 (Ctrl+D)">重複 ⌘D</button>
+          </div>
         </div>
 
-        <!-- Appearance -->
+        <!-- 4. 外觀與漸層編輯器 -->
         <div class="prop-section">
-          <div class="prop-title">外觀 (Appearance)</div>
+          <div class="prop-title">外觀與漸層 (Appearance)</div>
           <div class="color-row">
-            <span>填色 (Fill)</span>
-            <div class="color-picker-wrap">
-              <input type="color" id="inpFillColor" value="#ffffff" />
-              <button class="icon-action-btn" id="btnFillNone" title="無填色">無</button>
+            <span>填色模式</span>
+            <div style="display:flex;gap:4px;">
+              <button class="icon-action-btn active-mini" id="btnFillTypeSolid">純色</button>
+              <button class="icon-action-btn" id="btnFillTypeGrad">漸層</button>
+              <button class="icon-action-btn" id="btnFillNone">無色</button>
             </div>
           </div>
-          <div class="color-row">
+
+          <!-- 純色選擇列 -->
+          <div class="color-row" id="solidFillRow">
+            <span>填色色碼</span>
+            <div class="color-picker-wrap">
+              <input type="color" id="inpFillColor" value="#ffffff" />
+              <button class="icon-action-btn" id="btnSaveSwatch" title="將目前填色加入色票庫">+色票</button>
+            </div>
+          </div>
+
+          <!-- 互動式漸層編輯面板 -->
+          <div id="gradientEditorBox" class="grad-editor-box" style="display:none;">
+            <div style="display:flex;gap:4px;margin-bottom:6px;">
+              <select id="selGradType" class="dark-select" style="flex:1;">
+                <option value="linear">線性漸層 (Linear)</option>
+                <option value="radial">放射狀漸層 (Radial)</option>
+              </select>
+              <div class="input-group" style="width:74px;"><label>∠</label><input type="number" id="inpGradAngle" value="0" step="15" /></div>
+            </div>
+            <!-- 漸層滑桿條 (點擊下方新增點、拖曳移動、往下拉刪除) -->
+            <div class="grad-slider-wrap">
+              <div id="gradPreviewBar" class="grad-preview-bar" title="點擊下方空白處新增漸層色標；往下拖曳色標可刪除"></div>
+              <div id="gradStopsTrack" class="grad-stops-track"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
+              <span style="font-size:10px;color:#999;">點選色標改色 / 拖出刪除</span>
+              <input type="color" id="inpGradStopColor" value="#2680eb" />
+            </div>
+          </div>
+
+          <div class="color-row" style="margin-top:8px;">
             <span>筆畫 (Stroke)</span>
             <div class="color-picker-wrap">
               <input type="color" id="inpStrokeColor" value="#000000" />
-              <button class="icon-action-btn" id="btnStrokeNone" title="無筆畫">無</button>
+              <button class="icon-action-btn" id="btnStrokeNone">無</button>
             </div>
           </div>
           <div class="prop-grid">
             <div class="input-group"><label>粗細</label><input type="number" id="inpStrokeWidth" value="2" min="0" step="0.5" /></div>
             <div class="input-group"><label>不透</label><input type="number" id="inpOpacity" value="100" min="0" max="100" /></div>
           </div>
-          <div style="margin-top:8px;display:flex;gap:6px;">
-            <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
-              <input type="checkbox" id="chkDashed" /> 虛線筆畫
-            </label>
-          </div>
-        </div>
-
-        <!-- Text Properties -->
-        <div class="prop-section" id="textProps" style="display:none;">
-          <div class="prop-title">字元 (Character)</div>
-          <div class="input-group" style="margin-bottom:8px;">
-            <label>內容</label>
-            <input type="text" id="inpTextContent" placeholder="輸入文字..." />
-          </div>
-          <div class="prop-grid">
-            <div class="input-group"><label>大小</label><input type="number" id="inpFontSize" value="28" min="6" /></div>
-            <div class="input-group">
-              <label>字重</label>
-              <select id="selFontWeight" style="background:transparent;border:none;color:#fff;width:100%;outline:none;">
-                <option value="normal" style="background:#222;">標準</option>
-                <option value="bold" style="background:#222;">粗體</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <!-- Align & Arrange -->
-        <div class="prop-section">
-          <div class="prop-title">對齊與順序 (Align & Arrange)</div>
-          <div class="action-grid" style="margin-bottom:6px;">
-            <button class="icon-action-btn" data-align="left" title="靠左對齊">⇤</button>
-            <button class="icon-action-btn" data-align="centerH" title="水平置中">↔</button>
-            <button class="icon-action-btn" data-align="right" title="靠右對齊">⇥</button>
-            <button class="icon-action-btn" data-align="top" title="靠上對齊">⇡</button>
-            <button class="icon-action-btn" data-align="centerV" title="垂直置中">↕</button>
-            <button class="icon-action-btn" data-align="bottom" title="靠下對齊">⇣</button>
-            <button class="icon-action-btn" id="btnBringFront" title="移至最前 (Ctrl+Shift+])">頂層</button>
-            <button class="icon-action-btn" id="btnSendBack" title="移至最後 (Ctrl+Shift+[)">底層</button>
-          </div>
-        </div>
-
-        <!-- Pathfinder -->
-        <div class="prop-section">
-          <div class="prop-title">路徑管理員 (Pathfinder)</div>
-          <div class="pathfinder-grid">
-            <button class="icon-action-btn" data-pf="unite">聯集 (Unite)</button>
-            <button class="icon-action-btn" data-pf="subtract">減去上層</button>
-            <button class="icon-action-btn" data-pf="intersect">交集</button>
-            <button class="icon-action-btn" data-pf="exclude">差集</button>
+          <div style="margin-top:6px;display:flex;gap:10px;">
+            <label class="chk-label"><input type="checkbox" id="chkDashed" /> 虛線筆畫</label>
           </div>
         </div>
       </div>
 
-      <!-- Layers Tab -->
+      <!-- 頁籤 2：對齊與路徑管理員 (復刻 Illustrator 整合面板) -->
+      <div class="panel-content" id="tab-align-path">
+        <div class="prop-section">
+          <div class="prop-title">對齊物件 (Align Objects)</div>
+          <div class="align-6-grid">
+            <button class="svg-icon-btn" data-align="left" title="水平靠左對齊">
+              <svg viewBox="0 0 24 24"><line x1="4" y1="3" x2="4" y2="21"/><rect x="7" y="6" width="12" height="4"/><rect x="7" y="14" width="8" height="4"/></svg>
+            </button>
+            <button class="svg-icon-btn" data-align="centerH" title="水平置中對齊">
+              <svg viewBox="0 0 24 24"><line x1="12" y1="3" x2="12" y2="21"/><rect x="6" y="6" width="12" height="4"/><rect x="8" y="14" width="8" height="4"/></svg>
+            </button>
+            <button class="svg-icon-btn" data-align="right" title="水平靠右對齊">
+              <svg viewBox="0 0 24 24"><line x1="20" y1="3" x2="20" y2="21"/><rect x="5" y="6" width="12" height="4"/><rect x="9" y="14" width="8" height="4"/></svg>
+            </button>
+            <button class="svg-icon-btn" data-align="top" title="垂直靠上對齊">
+              <svg viewBox="0 0 24 24"><line x1="3" y1="4" x2="21" y2="4"/><rect x="6" y="7" width="4" height="12"/><rect x="14" y="7" width="4" height="8"/></svg>
+            </button>
+            <button class="svg-icon-btn" data-align="centerV" title="垂直置中對齊">
+              <svg viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12"/><rect x="6" y="6" width="4" height="12"/><rect x="14" y="8" width="4" height="8"/></svg>
+            </button>
+            <button class="svg-icon-btn" data-align="bottom" title="垂直靠下對齊">
+              <svg viewBox="0 0 24 24"><line x1="3" y1="20" x2="21" y2="20"/><rect x="6" y="5" width="4" height="12"/><rect x="14" y="9" width="4" height="8"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="prop-section">
+          <div class="prop-title">均分物件 (Distribute Objects)</div>
+          <div class="align-6-grid">
+            <button class="svg-icon-btn" data-dist="top" title="垂直均分頂部">
+              <svg viewBox="0 0 24 24"><line x1="3" y1="5" x2="21" y2="5"/><rect x="7" y="5" width="10" height="4"/><line x1="3" y1="14" x2="21" y2="14"/><rect x="6" y="14" width="12" height="4"/></svg>
+            </button>
+            <button class="svg-icon-btn" data-dist="centerV" title="垂直均分中心">
+              <svg viewBox="0 0 24 24"><line x1="3" y1="7" x2="21" y2="7"/><rect x="7" y="5" width="10" height="4"/><line x1="3" y1="17" x2="21" y2="17"/><rect x="6" y="15" width="12" height="4"/></svg>
+            </button>
+            <button class="svg-icon-btn" data-dist="bottom" title="垂直均分底部">
+              <svg viewBox="0 0 24 24"><line x1="3" y1="9" x2="21" y2="9"/><rect x="7" y="5" width="10" height="4"/><line x1="3" y1="19" x2="21" y2="19"/><rect x="6" y="15" width="12" height="4"/></svg>
+            </button>
+            <button class="svg-icon-btn" data-dist="left" title="水平均分左側">
+              <svg viewBox="0 0 24 24"><line x1="5" y1="3" x2="5" y2="21"/><rect x="5" y="7" width="4" height="10"/><line x1="14" y1="3" x2="14" y2="21"/><rect x="14" y="6" width="4" height="12"/></svg>
+            </button>
+            <button class="svg-icon-btn" data-dist="centerH" title="水平均分中心">
+              <svg viewBox="0 0 24 24"><line x1="7" y1="3" x2="7" y2="21"/><rect x="5" y="7" width="4" height="10"/><line x1="17" y1="3" x2="17" y2="21"/><rect x="15" y="6" width="4" height="12"/></svg>
+            </button>
+            <button class="svg-icon-btn" data-dist="right" title="水平均分右側">
+              <svg viewBox="0 0 24 24"><line x1="9" y1="3" x2="9" y2="21"/><rect x="5" y="7" width="4" height="10"/><line x1="19" y1="3" x2="19" y2="21"/><rect x="15" y="6" width="4" height="12"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="prop-section">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span class="prop-title" style="margin:0;">均分間距 & 對齊至</span>
+          </div>
+          <div style="display:flex;gap:4px;align-items:center;margin-bottom:8px;">
+            <button class="svg-icon-btn" data-dist="spaceV" title="垂直均分間距" style="width:32px;">
+              <svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="4"/><path d="M12 9v6M10 11l2-2 2 2M10 13l2 2 2-2"/><rect x="6" y="16" width="12" height="4"/></svg>
+            </button>
+            <button class="svg-icon-btn" data-dist="spaceH" title="水平均分間距" style="width:32px;">
+              <svg viewBox="0 0 24 24"><rect x="4" y="6" width="4" height="12"/><path d="M9 12h6M11 10l-2 2 2 2M13 10l2 2-2 2"/><rect x="16" y="6" width="4" height="12"/></svg>
+            </button>
+            <div class="input-group" style="flex:1;"><label>間距</label><input type="number" id="inpDistSpace" value="0" min="0" /></div>
+          </div>
+          <div class="color-row">
+            <span>對齊基準 (Align To)：</span>
+            <div style="display:flex;gap:4px;">
+              <button class="icon-action-btn active-mini" data-alignto="artboard" title="對齊工作區域">畫板</button>
+              <button class="icon-action-btn" data-alignto="selection" title="對齊選取範圍">選取</button>
+              <button class="icon-action-btn" data-alignto="key" title="對齊關鍵物件 (先多選再點一下基準物件)">關鍵物件</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 路徑管理員 (雙色 SVG 小圖示 + Paper.js 向量布林運算) -->
+        <div class="prop-section">
+          <div class="prop-title">路徑管理員 (Pathfinder)</div>
+          <div class="pathfinder-4-grid">
+            <button class="pf-icon-btn" data-pf="unite" title="聯集 (Unite)：合併重疊形狀為單一外框">
+              <svg viewBox="0 0 28 24"><path d="M4 4h11v5h9v11H13v-5H4z" fill="#e8e8e8" stroke="#fff" stroke-width="1"/></svg>
+              <span>聯集</span>
+            </button>
+            <button class="pf-icon-btn" data-pf="subtract" title="減去上層 (Minus Front)：用上方物件挖空下方">
+              <svg viewBox="0 0 28 24"><path d="M4 4h11v5h-2v6h2v5H4z" fill="#e8e8e8"/><rect x="13" y="9" width="11" height="11" fill="none" stroke="#aaa" stroke-dasharray="2 1"/></svg>
+              <span>減去上層</span>
+            </button>
+            <button class="pf-icon-btn" data-pf="intersect" title="交集 (Intersect)：僅保留重疊區域">
+              <svg viewBox="0 0 28 24"><rect x="4" y="4" width="11" height="11" fill="none" stroke="#888" stroke-dasharray="2 1"/><rect x="13" y="9" width="11" height="11" fill="none" stroke="#888" stroke-dasharray="2 1"/><rect x="13" y="9" width="2" height="6" fill="#e8e8e8"/></svg>
+              <span>交集</span>
+            </button>
+            <button class="pf-icon-btn" data-pf="exclude" title="差集 (Exclude)：挖空重疊部分">
+              <svg viewBox="0 0 28 24"><rect x="4" y="4" width="11" height="11" fill="#e8e8e8"/><rect x="13" y="9" width="11" height="11" fill="#e8e8e8"/><rect x="13" y="9" width="2" height="6" fill="#262626"/></svg>
+              <span>差集</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="prop-section">
+          <div class="prop-title">排列順序 (Arrange)</div>
+          <div class="action-grid">
+            <button class="icon-action-btn" id="btnBringFront">最前</button>
+            <button class="icon-action-btn" id="btnBringForward">前移</button>
+            <button class="icon-action-btn" id="btnSendBackward">後移</button>
+            <button class="icon-action-btn" id="btnSendBack">最後</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 頁籤 3：字元與段落面板 (含免費商用字庫 / 本機字體 / 路徑文字 / 轉外框) -->
+      <div class="panel-content" id="tab-typography">
+        <div class="prop-section">
+          <div class="prop-title">字元設定 (Character)</div>
+          <div class="input-group" style="margin-bottom:6px;">
+            <label>內容</label>
+            <input type="text" id="inpTextContent" placeholder="選取文字物件後在此編輯..." />
+          </div>
+
+          <div style="margin-bottom:6px;">
+            <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+              <span style="color:var(--text-secondary);">字體家族 (免費商用 / 本機 / 自訂)</span>
+            </div>
+            <select id="selFontFamily" class="dark-select" style="width:100%;margin-bottom:6px;">
+              <optgroup label="免費商用繁體/簡體中文字型 (雲端即時載入)">
+                <option value="'Noto Sans TC', sans-serif">思源黑體 (Noto Sans TC — 免費商用)</option>
+                <option value="'Noto Serif TC', serif">思源宋體 (Noto Serif TC — 免費商用)</option>
+                <option value="'LXGW WenKai TC', cursive">霞鶩文楷繁體 (免費商用手寫楷體)</option>
+                <option value="'Chocolate Classical Sans', sans-serif">朱古力黑體 (免費商用典雅黑體)</option>
+                <option value="'Cactus Classical Serif', serif">仙人掌明體 (免費商用傳統明體)</option>
+                <option value="'Zen Maru Gothic', sans-serif">Zen 圓體 (免費商用日系圓體)</option>
+                <option value="'Dela Gothic One', sans-serif">Dela 超粗黑體 (免費商用海報標題字)</option>
+                <option value="'Potta One', cursive">Potta 趣味 POP 體 (免費商用)</option>
+              </optgroup>
+              <optgroup label="免費商用英數設計字型">
+                <option value="'Montserrat', sans-serif">Montserrat (現代幾何無襯線)</option>
+                <option value="'Playfair Display', serif">Playfair Display (精品雜誌襯線)</option>
+                <option value="'Bebas Neue', sans-serif">Bebas Neue (海報窄高大標題)</option>
+              </optgroup>
+              <optgroup id="optGroupLocalFonts" label="電腦本地已安裝字體">
+                <option value="Microsoft JhengHei, sans-serif">微軟正黑體 (系統內建)</option>
+                <option value="PMingLiU, serif">新細明體 (系統內建)</option>
+                <option value="DFKai-SB, serif">標楷體 (系統內建)</option>
+              </optgroup>
+              <optgroup id="optGroupCustomFonts" label="自訂匯入字體庫 (.ttf / .otf)"></optgroup>
+            </select>
+
+            <div style="display:flex;gap:4px;">
+              <button class="icon-action-btn" id="btnLoadLocalFonts" style="flex:1;" title="讀取電腦內安裝的所有字型">讀取本機字體</button>
+              <button class="icon-action-btn" id="btnImportFontFile" style="flex:1;" title="匯入 .ttf / .otf 字型檔加入資料庫">+ 匯入字型檔</button>
+              <input type="file" id="fontFileInput" accept=".ttf,.otf,.woff,.woff2" style="display:none" />
+            </div>
+          </div>
+
+          <div class="prop-grid" style="margin-bottom:6px;">
+            <div class="input-group"><label>大小</label><input type="number" id="inpFontSize" value="32" min="6" /></div>
+            <div class="input-group">
+              <label>字重</label>
+              <select id="selFontWeight" class="dark-select">
+                <option value="300">細體 (300)</option>
+                <option value="400" selected>標準 (400)</option>
+                <option value="700">粗體 (700)</option>
+                <option value="900">特粗 (900)</option>
+              </select>
+            </div>
+            <div class="input-group"><label>字距</label><input type="number" id="inpLetterSpacing" value="0" step="1" title="字元間距 (Tracking)" /></div>
+            <div class="input-group"><label>行距</label><input type="number" id="inpLineHeight" value="1.2" min="0.5" max="4" step="0.1" /></div>
+          </div>
+        </div>
+
+        <div class="prop-section">
+          <div class="prop-title">段落對齊 (Paragraph)</div>
+          <div class="action-grid" style="margin-bottom:8px;">
+            <button class="icon-action-btn" data-textalign="start" title="文字靠左對齊">靠左</button>
+            <button class="icon-action-btn" data-textalign="middle" title="文字置中對齊">置中</button>
+            <button class="icon-action-btn" data-textalign="end" title="文字靠右對齊">靠右</button>
+            <button class="icon-action-btn" id="btnTextPathOffset" title="調整路徑文字起始偏移">+偏移</button>
+          </div>
+        </div>
+
+        <div class="prop-section">
+          <div class="prop-title">進階文字向量功能</div>
+          <button class="menu-btn" id="btnTextOnPath" style="width:100%;justify-content:center;border:1px solid #444;margin-bottom:6px;">〰️ 將文字沿著選取的路徑排列</button>
+          <button class="menu-btn primary" id="btnCreateOutlines" style="width:100%;justify-content:center;" title="Ctrl + Shift + O">✒️ 建立外框 (文字轉貝茲向量路徑)</button>
+        </div>
+      </div>
+
+      <!-- 頁籤 4：圖層與全域色票庫 -->
       <div class="panel-content" id="tab-layers">
+        <div class="prop-section">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span class="prop-title" style="margin:0;">色票資料庫 (Swatches)</span>
+            <span style="font-size:10px;color:#888;">點擊套用顏色</span>
+          </div>
+          <div id="swatchesGrid" class="swatches-grid"></div>
+        </div>
+
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span class="prop-title" style="margin:0;">物件圖層順序</span>
-          <button class="icon-action-btn" id="btnDeleteSelected" style="color:#ff6b6b;">刪除選取</button>
+          <span class="prop-title" style="margin:0;">圖層順序 (Layers)</span>
+          <button class="icon-action-btn" id="btnDeleteSelected" style="color:#ff6b6b;">刪除</button>
         </div>
         <div id="layersList"></div>
       </div>
     </div>
   </div>
 
-  <!-- Status Bar -->
+  <!-- 底部狀態列 -->
   <div class="statusbar">
     <span id="statusTool">工具: 選取工具 (V)</span>
     <span id="statusCoords">X: 0, Y: 0</span>
-    <span id="statusHint" style="color:#888;">提示：按住空白鍵可臨時平移畫布；鋼筆工具拖曳可拉出貝茲控制柄</span>
+    <span id="statusHint" style="color:#888;">提示：雙擊群組或遮罩可進入隔離編輯；Ctrl+V 可直接貼入圖片；Shift+M 啟動形狀建立程式</span>
   </div>
 
-  <!-- Shortcuts Modal -->
+  <!-- 多格式匯出視窗 -->
+  <div class="modal-backdrop" id="exportModal">
+    <div class="modal-box" style="width:420px;">
+      <div class="modal-header">
+        <span>匯出設計作品 (Export As)</span>
+        <button class="menu-btn" id="btnCloseExport">✕</button>
+      </div>
+      <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+        <div class="input-group">
+          <label style="min-width:64px;">檔案名稱</label>
+          <input type="text" id="inpExportName" value="VectorStudio_作品" />
+        </div>
+        <div class="input-group">
+          <label style="min-width:64px;">匯出格式</label>
+          <select id="selExportFormat" class="dark-select">
+            <option value="svg">SVG 向量圖檔 (.svg — 無限放大不失真)</option>
+            <option value="pdf">PDF 印刷向量文件 (.pdf — 依工作區尺寸輸出)</option>
+            <option value="png">PNG 透明背景點陣圖 (.png)</option>
+            <option value="jpg">JPG 白底高畫質點陣圖 (.jpg)</option>
+            <option value="webp">WebP 網頁高壓縮圖檔 (.webp)</option>
+          </select>
+        </div>
+        <div class="input-group" id="exportScaleRow">
+          <label style="min-width:64px;">解析度倍率</label>
+          <select id="selExportScale" class="dark-select">
+            <option value="1">1x 標準螢幕畫質 (96 DPI)</option>
+            <option value="2" selected>2x 高清視網膜畫質 (192 DPI)</option>
+            <option value="3.125">3.125x 商業印刷畫質 (300 DPI)</option>
+          </select>
+        </div>
+        <button class="menu-btn primary" id="btnConfirmExport" style="justify-content:center;padding:8px;">立即下載匯出檔案</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Adobe Illustrator 快捷鍵一覽視窗 -->
   <div class="modal-backdrop" id="shortcutsModal">
     <div class="modal-box">
       <div class="modal-header">
@@ -859,1940 +585,37 @@
         <button class="menu-btn" id="btnCloseShortcuts">✕</button>
       </div>
       <div class="modal-body">
-        <div class="shortcut-row"><span>選取工具 (Selection)</span><kbd>V</kbd></div>
-        <div class="shortcut-row"><span>直接選取工具 (Direct Selection)</span><kbd>A</kbd></div>
-        <div class="shortcut-row"><span>鋼筆工具 (Pen Tool)</span><kbd>P</kbd></div>
-        <div class="shortcut-row"><span>鉛筆工具 (Pencil Tool)</span><kbd>N</kbd></div>
-        <div class="shortcut-row"><span>線段工具 (Line Segment)</span><kbd>\</kbd></div>
-        <div class="shortcut-row"><span>矩形工具 (Rectangle)</span><kbd>M</kbd></div>
-        <div class="shortcut-row"><span>橢圓工具 (Ellipse)</span><kbd>L</kbd></div>
-        <div class="shortcut-row"><span>文字工具 (Type Tool)</span><kbd>T</kbd></div>
-        <div class="shortcut-row"><span>滴管工具 (Eyedropper)</span><kbd>I</kbd></div>
-        <div class="shortcut-row"><span>手形工具 / 臨時平移</span><kbd>H</kbd> / <kbd>Space</kbd></div>
-        <div class="shortcut-row"><span>縮放工具 (Zoom)</span><kbd>Z</kbd></div>
-        <div class="shortcut-row"><span>切換填色 / 筆畫焦點</span><kbd>X</kbd></div>
-        <div class="shortcut-row"><span>互換填色與筆畫</span><kbd>Shift + X</kbd></div>
-        <div class="shortcut-row"><span>預設白底黑框</span><kbd>D</kbd></div>
-        <div class="shortcut-row"><span>無色 (None)</span><kbd>/</kbd></div>
-        <div class="shortcut-row"><span>復原 / 重做</span><kbd>Ctrl/Cmd + Z</kbd> / <kbd>Shift+Z</kbd></div>
-        <div class="shortcut-row"><span>群組 / 解散群組</span><kbd>Ctrl/Cmd + G</kbd> / <kbd>Shift+G</kbd></div>
-        <div class="shortcut-row"><span>上移一層 / 下移一層</span><kbd>Ctrl/Cmd + ]</kbd> / <kbd>[</kbd></div>
-        <div class="shortcut-row"><span>全選 / 取消選取</span><kbd>Ctrl/Cmd + A</kbd> / <kbd>Esc</kbd></div>
-        <div class="shortcut-row"><span>方向鍵微調 (Shift 10px)</span><kbd>↑ ↓ ← →</kbd></div>
-        <div class="shortcut-row"><span>複製並拖曳物件</span><kbd>Alt + 拖曳</kbd></div>
-        <div class="shortcut-row"><span>斷開貝茲控制柄對稱</span><kbd>Alt + 拖曳控制點</kbd></div>
+        <div class="shortcut-row"><span>選取 / 直接選取</span><span><kbd>V</kbd> / <kbd>A</kbd></span></div>
+        <div class="shortcut-row"><span>鋼筆 / 鉛筆工具</span><span><kbd>P</kbd> / <kbd>N</kbd></span></div>
+        <div class="shortcut-row"><span>形狀建立程式 (合併/削去)</span><kbd>Shift + M</kbd></div>
+        <div class="shortcut-row"><span>矩形 / 橢圓 / 線段</span><span><kbd>M</kbd> / <kbd>L</kbd> / <kbd>\</kbd></span></div>
+        <div class="shortcut-row"><span>文字 / 漸層 / 滴管</span><span><kbd>T</kbd> / <kbd>G</kbd> / <kbd>I</kbd></span></div>
+        <div class="shortcut-row"><span>手形平移 / 縮放工具</span><span><kbd>H</kbd> (<kbd>Space</kbd>) / <kbd>Z</kbd></span></div>
+        <div class="shortcut-row"><span>Alt + 拖曳物件</span><kbd>原地複製物件</kbd></div>
+        <div class="shortcut-row"><span>Shift + 拖曳物件</span><kbd>鎖定 X/Y/45° 軸向</kbd></div>
+        <div class="shortcut-row"><span>再次變形 / 重複複製</span><kbd>Ctrl + D</kbd></div>
+        <div class="shortcut-row"><span>群組 / 解散群組</span><span><kbd>Ctrl + G</kbd> / <kbd>Shift+G</kbd></span></div>
+        <div class="shortcut-row"><span>製作 / 釋放剪裁遮罩</span><span><kbd>Ctrl + 7</kbd> / <kbd>Alt+7</kbd></span></div>
+        <div class="shortcut-row"><span>文字建立外框 (轉路徑)</span><kbd>Ctrl + Shift + O</kbd></div>
+        <div class="shortcut-row"><span>顯示/隱藏尺標</span><kbd>Ctrl + R</kbd></div>
+        <div class="shortcut-row"><span>智慧參考線開關</span><kbd>Ctrl + U</kbd></div>
+        <div class="shortcut-row"><span>外框線骨架檢視</span><kbd>Ctrl + Y</kbd></div>
+        <div class="shortcut-row"><span>切換填色/筆畫 / 互換</span><span><kbd>X</kbd> / <kbd>Shift + X</kbd></span></div>
+        <div class="shortcut-row"><span>預設白底黑框 / 無色</span><span><kbd>D</kbd> / <kbd>/</kbd></span></div>
+        <div class="shortcut-row"><span>雙擊群組或遮罩</span><kbd>進入隔離編輯模式</kbd></div>
       </div>
     </div>
   </div>
 
-<script>
-(() => {
-  // ===== State & Data Model =====
-  const state = {
-    tool: 'select',
-    prevTool: 'select',
-    spacePanning: false,
-    shapes: [], // { id, type, name, fill, stroke, strokeWidth, opacity, dashed, visible, locked, groupId, ... }
-    selectedIds: [],
-    activeColorTarget: 'fill', // 'fill' | 'stroke'
-    currentFill: '#ffffff',
-    currentStroke: '#000000',
-    currentStrokeWidth: 2,
-    zoom: 1,
-    panX: 80,
-    panY: 40,
-    artboardW: 800,
-    artboardH: 600,
-    smartGuides: true,
-    history: [],
-    historyIndex: -1,
-    // Pen tool active path
-    penPath: null, // { points: [{x, y, inX, inY, outX, outY}], isDraggingHandle: false }
-    // Direct selection active anchor
-    selectedAnchor: null, // { shapeId, pointIndex }
-  };
-
-  let idCounter = 1;
-  const genId = (prefix = 'obj') => `${prefix}_${idCounter++}`;
-
-  // DOM References
-  const svg = document.getElementById('mainSvg');
-  const worldGroup = document.getElementById('worldGroup');
-  const artboardBg = document.getElementById('artboardBg');
-  const artboardGrid = document.getElementById('artboardGrid');
-  const artworkLayer = document.getElementById('artworkLayer');
-  const overlayLayer = document.getElementById('overlayLayer');
-  const guidesLayer = document.getElementById('guidesLayer');
-  const viewport = document.getElementById('viewport');
-
-  // ===== Initialization =====
-  function init() {
-    centerArtboard();
-    // Add a subtle welcome sample vector
-    addShape({
-      id: genId('rect'),
-      type: 'rect',
-      name: '範例圓角矩形',
-      x: 240, y: 180, width: 160, height: 120, rx: 16,
-      rotation: 0,
-      fill: '#2680eb', stroke: '#0f3d75', strokeWidth: 2,
-      opacity: 1, dashed: false, visible: true, locked: false
-    }, false);
-    addShape({
-      id: genId('ellipse'),
-      type: 'ellipse',
-      name: '範例正圓',
-      x: 340, y: 230, width: 140, height: 140,
-      rotation: 0,
-      fill: '#ff9a00', stroke: '#000000', strokeWidth: 2,
-      opacity: 0.9, dashed: false, visible: true, locked: false
-    }, false);
-
-    pushHistory();
-    renderAll();
-    bindEvents();
-  }
-
-  function centerArtboard() {
-    const rect = viewport.getBoundingClientRect();
-    state.zoom = Math.min((rect.width - 100) / state.artboardW, (rect.height - 80) / state.artboardH, 1);
-    state.zoom = Math.max(0.25, Math.round(state.zoom * 100) / 100);
-    state.panX = Math.round((rect.width - state.artboardW * state.zoom) / 2);
-    state.panY = Math.round((rect.height - state.artboardH * state.zoom) / 2);
-    updateTransform();
-  }
-
-  function updateTransform() {
-    worldGroup.setAttribute('transform', `translate(${state.panX}, ${state.panY}) scale(${state.zoom})`);
-    document.getElementById('zoomLabel').textContent = `${Math.round(state.zoom * 100)}%`;
-  }
-
-  function screenToCanvas(clientX, clientY) {
-    const rect = svg.getBoundingClientRect();
-    return {
-      x: (clientX - rect.left - state.panX) / state.zoom,
-      y: (clientY - rect.top - state.panY) / state.zoom
-    };
-  }
-
-  // ===== History (Undo / Redo) =====
-  function pushHistory() {
-    const snapshot = JSON.stringify({
-      shapes: state.shapes,
-      artboardW: state.artboardW,
-      artboardH: state.artboardH
-    });
-    if (state.historyIndex < state.history.length - 1) {
-      state.history = state.history.slice(0, state.historyIndex + 1);
-    }
-    state.history.push(snapshot);
-    if (state.history.length > 50) state.history.shift();
-    else state.historyIndex++;
-  }
-
-  function undo() {
-    if (state.historyIndex > 0) {
-      state.historyIndex--;
-      restoreSnapshot(state.history[state.historyIndex]);
-    }
-  }
-
-  function redo() {
-    if (state.historyIndex < state.history.length - 1) {
-      state.historyIndex++;
-      restoreSnapshot(state.history[state.historyIndex]);
-    }
-  }
-
-  function restoreSnapshot(snapStr) {
-    const data = JSON.parse(snapStr);
-    state.shapes = data.shapes;
-    state.artboardW = data.artboardW;
-    state.artboardH = data.artboardH;
-    state.selectedIds = state.selectedIds.filter(id => state.shapes.some(s => s.id === id));
-    state.penPath = null;
-    renderAll();
-  }
-
-  // ===== Shape Helpers & Geometry =====
-  function addShape(shape, record = true) {
-    state.shapes.push(shape);
-    if (record) pushHistory();
-  }
-
-  function getShapeBBox(s) {
-    if (s.type === 'rect' || s.type === 'ellipse' || s.type === 'star') {
-      return { x: s.x, y: s.y, width: s.width, height: s.height };
-    }
-    if (s.type === 'line') {
-      const minX = Math.min(s.x1, s.x2);
-      const minY = Math.min(s.y1, s.y2);
-      return { x: minX, y: minY, width: Math.max(1, Math.abs(s.x2 - s.x1)), height: Math.max(1, Math.abs(s.y2 - s.y1)) };
-    }
-    if (s.type === 'path') {
-      if (!s.points || s.points.length === 0) return { x: 0, y: 0, width: 0, height: 0 };
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      s.points.forEach(p => {
-        [p.x, p.inX, p.outX].forEach(vx => { if (vx !== undefined) { minX = Math.min(minX, vx); maxX = Math.max(maxX, vx); } });
-        [p.y, p.inY, p.outY].forEach(vy => { if (vy !== undefined) { minY = Math.min(minY, vy); maxY = Math.max(maxY, vy); } });
-      });
-      return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
-    }
-    if (s.type === 'text') {
-      const fs = s.fontSize || 28;
-      const w = Math.max(20, (s.text || '文字').length * fs * 0.65);
-      return { x: s.x, y: s.y - fs * 0.85, width: w, height: fs * 1.1 };
-    }
-    return { x: 0, y: 0, width: 0, height: 0 };
-  }
-
-  function getSelectionBBox(ids = state.selectedIds) {
-    if (ids.length === 0) return null;
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    ids.forEach(id => {
-      const s = state.shapes.find(item => item.id === id);
-      if (!s) return;
-      const b = getShapeBBox(s);
-      minX = Math.min(minX, b.x);
-      minY = Math.min(minY, b.y);
-      maxX = Math.max(maxX, b.x + b.width);
-      maxY = Math.max(maxY, b.y + b.height);
-    });
-    if (minX === Infinity) return null;
-    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-  }
-
-  function buildPathD(points, closed = false) {
-    if (!points || points.length === 0) return '';
-    let d = `M ${points[0].x} ${points[0].y}`;
-    for (let i = 1; i < points.length; i++) {
-      const prev = points[i - 1];
-      const curr = points[i];
-      const c1x = prev.outX !== undefined ? prev.outX : prev.x;
-      const c1y = prev.outY !== undefined ? prev.outY : prev.y;
-      const c2x = curr.inX !== undefined ? curr.inX : curr.x;
-      const c2y = curr.inY !== undefined ? curr.inY : curr.y;
-      d += ` C ${c1x} ${c1y}, ${c2x} ${c2y}, ${curr.x} ${curr.y}`;
-    }
-    if (closed && points.length > 1) {
-      const prev = points[points.length - 1];
-      const curr = points[0];
-      const c1x = prev.outX !== undefined ? prev.outX : prev.x;
-      const c1y = prev.outY !== undefined ? prev.outY : prev.y;
-      const c2x = curr.inX !== undefined ? curr.inX : curr.x;
-      const c2y = curr.inY !== undefined ? curr.inY : curr.y;
-      d += ` C ${c1x} ${c1y}, ${c2x} ${c2y}, ${curr.x} ${curr.y} Z`;
-    }
-    return d;
-  }
-
-  function buildStarPoints(x, y, w, h, spikes = 5) {
-    const cx = x + w / 2;
-    const cy = y + h / 2;
-    const outerRx = w / 2;
-    const outerRy = h / 2;
-    const innerRx = outerRx * 0.42;
-    const innerRy = outerRy * 0.42;
-    const pts = [];
-    for (let i = 0; i < spikes * 2; i++) {
-      const angle = (i * Math.PI) / spikes - Math.PI / 2;
-      const rx = i % 2 === 0 ? outerRx : innerRx;
-      const ry = i % 2 === 0 ? outerRy : innerRy;
-      pts.push(`${(cx + Math.cos(angle) * rx).toFixed(1)},${(cy + Math.sin(angle) * ry).toFixed(1)}`);
-    }
-    return pts.join(' ');
-  }
-
-  // Convert primitive shapes to editable path points (for Direct Selection A)
-  function convertShapeToPath(s) {
-    if (s.type === 'path') return s;
-    const pts = [];
-    if (s.type === 'rect') {
-      pts.push({ x: s.x, y: s.y });
-      pts.push({ x: s.x + s.width, y: s.y });
-      pts.push({ x: s.x + s.width, y: s.y + s.height });
-      pts.push({ x: s.x, y: s.y + s.height });
-      s.closed = true;
-    } else if (s.type === 'ellipse') {
-      const cx = s.x + s.width / 2, cy = s.y + s.height / 2;
-      const rx = s.width / 2, ry = s.height / 2;
-      const k = 0.5522847498;
-      pts.push({ x: cx, y: cy - ry, inX: cx - rx * k, inY: cy - ry, outX: cx + rx * k, outY: cy - ry });
-      pts.push({ x: cx + rx, y: cy, inX: cx + rx, inY: cy - ry * k, outX: cx + rx, outY: cy + ry * k });
-      pts.push({ x: cx, y: cy + ry, inX: cx + rx * k, inY: cy + ry, outX: cx - rx * k, outY: cy + ry });
-      pts.push({ x: cx - rx, y: cy, inX: cx - rx, inY: cy + ry * k, outX: cx - rx, outY: cy - ry * k });
-      s.closed = true;
-    } else if (s.type === 'line') {
-      pts.push({ x: s.x1, y: s.y1 });
-      pts.push({ x: s.x2, y: s.y2 });
-      s.closed = false;
-    } else if (s.type === 'star') {
-      const raw = buildStarPoints(s.x, s.y, s.width, s.height).split(' ');
-      raw.forEach(pair => {
-        const [px, py] = pair.split(',').map(Number);
-        pts.push({ x: px, y: py });
-      });
-      s.closed = true;
-    } else {
-      return s;
-    }
-    s.type = 'path';
-    s.points = pts;
-    return s;
-  }
-
-  // ===== Rendering =====
-  function renderAll() {
-    artboardBg.setAttribute('width', state.artboardW);
-    artboardBg.setAttribute('height', state.artboardH);
-    artboardGrid.setAttribute('width', state.artboardW);
-    artboardGrid.setAttribute('height', state.artboardH);
-
-    renderArtwork();
-    renderOverlays();
-    renderLayersPanel();
-    syncPropertiesPanel();
-    updateColorSwatchesUI();
-  }
-
-  function renderArtwork() {
-    artworkLayer.innerHTML = '';
-    state.shapes.forEach(s => {
-      if (!s.visible) return;
-      let el;
-      const bbox = getShapeBBox(s);
-      const cx = bbox.x + bbox.width / 2;
-      const cy = bbox.y + bbox.height / 2;
-
-      if (s.type === 'rect') {
-        el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        el.setAttribute('x', s.x);
-        el.setAttribute('y', s.y);
-        el.setAttribute('width', s.width);
-        el.setAttribute('height', s.height);
-        if (s.rx) el.setAttribute('rx', s.rx);
-      } else if (s.type === 'ellipse') {
-        el = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
-        el.setAttribute('cx', s.x + s.width / 2);
-        el.setAttribute('cy', s.y + s.height / 2);
-        el.setAttribute('rx', s.width / 2);
-        el.setAttribute('ry', s.height / 2);
-      } else if (s.type === 'line') {
-        el = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-        el.setAttribute('x1', s.x1);
-        el.setAttribute('y1', s.y1);
-        el.setAttribute('x2', s.x2);
-        el.setAttribute('y2', s.y2);
-      } else if (s.type === 'star') {
-        el = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-        el.setAttribute('points', buildStarPoints(s.x, s.y, s.width, s.height));
-      } else if (s.type === 'path') {
-        el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        el.setAttribute('d', buildPathD(s.points, s.closed));
-        if (s.fillRule) el.setAttribute('fill-rule', s.fillRule);
-      } else if (s.type === 'text') {
-        el = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-        el.setAttribute('x', s.x);
-        el.setAttribute('y', s.y);
-        el.setAttribute('font-size', s.fontSize || 28);
-        el.setAttribute('font-weight', s.fontWeight || 'normal');
-        el.setAttribute('font-family', 'sans-serif');
-        el.textContent = s.text || '輸入文字';
-      }
-
-      if (!el) return;
-      el.dataset.id = s.id;
-      el.setAttribute('fill', s.type === 'line' ? 'none' : (s.fill || 'none'));
-      el.setAttribute('stroke', s.stroke || 'none');
-      el.setAttribute('stroke-width', s.strokeWidth ?? 2);
-      el.setAttribute('stroke-linecap', 'round');
-      el.setAttribute('stroke-linejoin', 'round');
-      el.setAttribute('opacity', s.opacity ?? 1);
-      if (s.dashed) el.setAttribute('stroke-dasharray', `${(s.strokeWidth || 2) * 3} ${(s.strokeWidth || 2) * 2}`);
-      if (s.rotation) {
-        el.setAttribute('transform', `rotate(${s.rotation} ${cx} ${cy})`);
-      }
-      artworkLayer.appendChild(el);
-    });
-  }
-
-  function renderOverlays() {
-    overlayLayer.innerHTML = '';
-    const invZ = 1 / state.zoom;
-
-    // 1. Active Pen Path Preview
-    if (state.tool === 'pen' && state.penPath && state.penPath.points.length > 0) {
-      const pts = state.penPath.points;
-      const pathPreview = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      pathPreview.setAttribute('d', buildPathD(pts, false));
-      pathPreview.setAttribute('fill', 'none');
-      pathPreview.setAttribute('stroke', '#2680eb');
-      pathPreview.setAttribute('stroke-width', 1.5 * invZ);
-      overlayLayer.appendChild(pathPreview);
-
-      pts.forEach((pt, idx) => {
-        drawBezierHandlesForPoint(pt, invZ);
-        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        const sz = (idx === 0 ? 7 : 6) * invZ;
-        rect.setAttribute('x', pt.x - sz / 2);
-        rect.setAttribute('y', pt.y - sz / 2);
-        rect.setAttribute('width', sz);
-        rect.setAttribute('height', sz);
-        rect.setAttribute('class', 'anchor-point' + (idx === pts.length - 1 ? ' active-pt' : ''));
-        rect.setAttribute('stroke-width', 1.5 * invZ);
-        overlayLayer.appendChild(rect);
-      });
-    }
-
-    // 2. Selection Bounding Box (Select Tool V)
-    if (state.tool === 'select' && state.selectedIds.length > 0) {
-      const bbox = getSelectionBBox();
-      if (bbox) {
-        const box = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        box.setAttribute('x', bbox.x);
-        box.setAttribute('y', bbox.y);
-        box.setAttribute('width', bbox.width);
-        box.setAttribute('height', bbox.height);
-        box.setAttribute('class', 'bbox-rect');
-        box.setAttribute('stroke-width', 1.2 * invZ);
-        overlayLayer.appendChild(box);
-
-        // 8 Resize Handles
-        const handles = [
-          { name: 'nw', x: bbox.x, y: bbox.y },
-          { name: 'n',  x: bbox.x + bbox.width / 2, y: bbox.y },
-          { name: 'ne', x: bbox.x + bbox.width, y: bbox.y },
-          { name: 'e',  x: bbox.x + bbox.width, y: bbox.y + bbox.height / 2 },
-          { name: 'se', x: bbox.x + bbox.width, y: bbox.y + bbox.height },
-          { name: 's',  x: bbox.x + bbox.width / 2, y: bbox.y + bbox.height },
-          { name: 'sw', x: bbox.x, y: bbox.y + bbox.height },
-          { name: 'w',  x: bbox.x, y: bbox.y + bbox.height / 2 }
-        ];
-        const hs = 7 * invZ;
-        handles.forEach(h => {
-          const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-          r.setAttribute('x', h.x - hs / 2);
-          r.setAttribute('y', h.y - hs / 2);
-          r.setAttribute('width', hs);
-          r.setAttribute('height', hs);
-          r.setAttribute('class', 'resize-handle');
-          r.setAttribute('stroke-width', 1.2 * invZ);
-          r.dataset.handle = h.name;
-          overlayLayer.appendChild(r);
-        });
-      }
-    }
-
-    // 3. Direct Selection Anchor Points & Bezier Handles (Direct Tool A)
-    if (state.tool === 'direct' && state.selectedIds.length > 0) {
-      state.selectedIds.forEach(id => {
-        const s = state.shapes.find(item => item.id === id);
-        if (!s || s.type !== 'path') return;
-        // Outline
-        const outline = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        outline.setAttribute('d', buildPathD(s.points, s.closed));
-        outline.setAttribute('fill', 'none');
-        outline.setAttribute('stroke', '#2680eb');
-        outline.setAttribute('stroke-width', 1 * invZ);
-        outline.setAttribute('pointer-events', 'none');
-        overlayLayer.appendChild(outline);
-
-        s.points.forEach((pt, idx) => {
-          const isSelectedPt = state.selectedAnchor && state.selectedAnchor.shapeId === s.id && state.selectedAnchor.pointIndex === idx;
-          if (isSelectedPt || pt.inX !== undefined || pt.outX !== undefined) {
-            drawBezierHandlesForPoint(pt, invZ, s.id, idx);
-          }
-          const sz = 7 * invZ;
-          const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-          anchor.setAttribute('x', pt.x - sz / 2);
-          anchor.setAttribute('y', pt.y - sz / 2);
-          anchor.setAttribute('width', sz);
-          anchor.setAttribute('height', sz);
-          anchor.setAttribute('class', 'anchor-point' + (isSelectedPt ? ' active-pt' : ''));
-          anchor.setAttribute('stroke-width', 1.3 * invZ);
-          anchor.dataset.anchorShape = s.id;
-          anchor.dataset.anchorIdx = idx;
-          overlayLayer.appendChild(anchor);
-        });
-      });
-    }
-  }
-
-  function drawBezierHandlesForPoint(pt, invZ, shapeId = null, ptIdx = null) {
-    ['in', 'out'].forEach(dir => {
-      const hx = dir === 'in' ? pt.inX : pt.outX;
-      const hy = dir === 'in' ? pt.inY : pt.outY;
-      if (hx === undefined || hy === undefined) return;
-      if (Math.hypot(hx - pt.x, hy - pt.y) < 1) return;
-
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      line.setAttribute('x1', pt.x);
-      line.setAttribute('y1', pt.y);
-      line.setAttribute('x2', hx);
-      line.setAttribute('y2', hy);
-      line.setAttribute('class', 'bezier-handle-line');
-      line.setAttribute('stroke-width', 1 * invZ);
-      overlayLayer.appendChild(line);
-
-      const knob = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      knob.setAttribute('cx', hx);
-      knob.setAttribute('cy', hy);
-      knob.setAttribute('r', 3.5 * invZ);
-      knob.setAttribute('class', 'bezier-handle-knob');
-      knob.setAttribute('stroke-width', 1 * invZ);
-      if (shapeId !== null) {
-        knob.dataset.knobShape = shapeId;
-        knob.dataset.knobIdx = ptIdx;
-        knob.dataset.knobDir = dir;
-      }
-      overlayLayer.appendChild(knob);
-    });
-  }
-
-  // ===== Smart Guides =====
-  function computeSmartGuides(movingBBox, excludeIds) {
-    guidesLayer.innerHTML = '';
-    if (!state.smartGuides) return { dx: 0, dy: 0 };
-
-    const snapThreshold = 6 / state.zoom;
-    const targetsX = [0, state.artboardW / 2, state.artboardW];
-    const targetsY = [0, state.artboardH / 2, state.artboardH];
-
-    state.shapes.forEach(s => {
-      if (excludeIds.includes(s.id) || !s.visible) return;
-      const b = getShapeBBox(s);
-      targetsX.push(b.x, b.x + b.width / 2, b.x + b.width);
-      targetsY.push(b.y, b.y + b.height / 2, b.y + b.height);
-    });
-
-    const mCx = movingBBox.x + movingBBox.width / 2;
-    const mR = movingBBox.x + movingBBox.width;
-    const mCy = movingBBox.y + movingBBox.height / 2;
-    const mB = movingBBox.y + movingBBox.height;
-
-    let bestDx = 0, minDiffX = snapThreshold, guideX = null;
-    for (const tx of targetsX) {
-      for (const mx of [movingBBox.x, mCx, mR]) {
-        const diff = tx - mx;
-        if (Math.abs(diff) < minDiffX) {
-          minDiffX = Math.abs(diff);
-          bestDx = diff;
-          guideX = tx;
-        }
-      }
-    }
-
-    let bestDy = 0, minDiffY = snapThreshold, guideY = null;
-    for (const ty of targetsY) {
-      for (const my of [movingBBox.y, mCy, mB]) {
-        const diff = ty - my;
-        if (Math.abs(diff) < minDiffY) {
-          minDiffY = Math.abs(diff);
-          bestDy = diff;
-          guideY = ty;
-        }
-      }
-    }
-
-    const invZ = 1 / state.zoom;
-    if (guideX !== null) {
-      const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      l.setAttribute('x1', guideX); l.setAttribute('y1', -200);
-      l.setAttribute('x2', guideX); l.setAttribute('y2', state.artboardH + 200);
-      l.setAttribute('class', 'smart-guide');
-      l.setAttribute('stroke-width', 1 * invZ);
-      guidesLayer.appendChild(l);
-    }
-    if (guideY !== null) {
-      const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      l.setAttribute('x1', -200); l.setAttribute('y1', guideY);
-      l.setAttribute('x2', state.artboardW + 200); l.setAttribute('y2', guideY);
-      l.setAttribute('class', 'smart-guide');
-      l.setAttribute('stroke-width', 1 * invZ);
-      guidesLayer.appendChild(l);
-    }
-
-    return { dx: bestDx, dy: bestDy };
-  }
-
-  // ===== Interaction & Mouse Handlers =====
-  let dragSession = null;
-
-  svg.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 && e.button !== 1) return;
-    const pt = screenToCanvas(e.clientX, e.clientY);
-
-    // Middle mouse or Spacebar or Hand tool -> Pan
-    if (e.button === 1 || state.spacePanning || state.tool === 'hand') {
-      dragSession = {
-        mode: 'pan',
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        origPanX: state.panX,
-        origPanY: state.panY
-      };
-      viewport.style.cursor = 'grabbing';
-      return;
-    }
-
-    // Zoom tool (Z)
-    if (state.tool === 'zoom') {
-      const factor = e.altKey ? 0.8 : 1.25;
-      zoomAt(e.clientX, e.clientY, factor);
-      return;
-    }
-
-    // Eyedropper tool (I)
-    if (state.tool === 'eyedropper') {
-      const hitId = findTopShapeAt(e.target);
-      if (hitId) {
-        const src = state.shapes.find(s => s.id === hitId);
-        if (src) {
-          state.currentFill = src.fill || 'none';
-          state.currentStroke = src.stroke || 'none';
-          state.currentStrokeWidth = src.strokeWidth ?? 2;
-          if (state.selectedIds.length > 0) {
-            state.selectedIds.forEach(id => {
-              const target = state.shapes.find(s => s.id === id);
-              if (target) {
-                target.fill = state.currentFill;
-                target.stroke = state.currentStroke;
-                target.strokeWidth = state.currentStrokeWidth;
-              }
-            });
-            pushHistory();
-          }
-          renderAll();
-        }
-      }
-      return;
-    }
-
-    // Direct Selection Tool (A)
-    if (state.tool === 'direct') {
-      // Check bezier knob hit
-      if (e.target.dataset.knobShape) {
-        dragSession = {
-          mode: 'dragKnob',
-          shapeId: e.target.dataset.knobShape,
-          ptIdx: parseInt(e.target.dataset.knobIdx, 10),
-          dir: e.target.dataset.knobDir
-        };
-        return;
-      }
-      // Check anchor point hit
-      if (e.target.dataset.anchorShape) {
-        const shapeId = e.target.dataset.anchorShape;
-        const ptIdx = parseInt(e.target.dataset.anchorIdx, 10);
-        state.selectedAnchor = { shapeId, pointIndex: ptIdx };
-        const s = state.shapes.find(item => item.id === shapeId);
-        const origPt = JSON.parse(JSON.stringify(s.points[ptIdx]));
-        dragSession = {
-          mode: 'dragAnchor',
-          shapeId,
-          ptIdx,
-          startPt: pt,
-          origPt
-        };
-        renderOverlays();
-        return;
-      }
-      // Click shape to convert to path & show anchors
-      const hitId = findTopShapeAt(e.target);
-      if (hitId) {
-        const s = state.shapes.find(item => item.id === hitId);
-        if (s && !s.locked) {
-          convertShapeToPath(s);
-          state.selectedIds = [s.id];
-          state.selectedAnchor = null;
-          renderAll();
-        }
-      } else {
-        state.selectedIds = [];
-        state.selectedAnchor = null;
-        renderAll();
-      }
-      return;
-    }
-
-    // Select Tool (V)
-    if (state.tool === 'select') {
-      // Check resize handle
-      if (e.target.dataset.handle) {
-        const bbox = getSelectionBBox();
-        const origShapes = JSON.parse(JSON.stringify(
-          state.shapes.filter(s => state.selectedIds.includes(s.id))
-        ));
-        dragSession = {
-          mode: 'resize',
-          handle: e.target.dataset.handle,
-          origBBox: bbox,
-          origShapes
-        };
-        return;
-      }
-
-      const hitId = findTopShapeAt(e.target);
-      if (hitId) {
-        const hitShape = state.shapes.find(s => s.id === hitId);
-        if (hitShape && hitShape.locked) return;
-
-        // Expand selection to entire group if grouped
-        const groupIds = hitShape.groupId
-          ? state.shapes.filter(s => s.groupId === hitShape.groupId).map(s => s.id)
-          : [hitId];
-
-        if (e.shiftKey) {
-          const already = state.selectedIds.includes(hitId);
-          if (already) {
-            state.selectedIds = state.selectedIds.filter(id => !groupIds.includes(id));
-          } else {
-            state.selectedIds = Array.from(new Set([...state.selectedIds, ...groupIds]));
-          }
-        } else if (!state.selectedIds.includes(hitId)) {
-          state.selectedIds = groupIds;
-        }
-
-        // Alt + Drag duplicates selection
-        if (e.altKey) {
-          const clones = [];
-          state.selectedIds.forEach(id => {
-            const src = state.shapes.find(s => s.id === id);
-            if (!src) return;
-            const copy = JSON.parse(JSON.stringify(src));
-            copy.id = genId(copy.type);
-            copy.name = `${copy.name} 拷貝`;
-            state.shapes.push(copy);
-            clones.push(copy.id);
-          });
-          state.selectedIds = clones;
-        }
-
-        const origShapes = JSON.parse(JSON.stringify(
-          state.shapes.filter(s => state.selectedIds.includes(s.id))
-        ));
-        dragSession = {
-          mode: 'move',
-          startPt: pt,
-          origShapes,
-          origBBox: getSelectionBBox(),
-          moved: false
-        };
-        renderAll();
-      } else {
-        // Marquee selection
-        if (!e.shiftKey) state.selectedIds = [];
-        dragSession = {
-          mode: 'marquee',
-          startPt: pt
-        };
-        renderAll();
-      }
-      return;
-    }
-
-    // Pen Tool (P)
-    if (state.tool === 'pen') {
-      if (!state.penPath) {
-        state.penPath = {
-          points: [{ x: pt.x, y: pt.y }]
-        };
-      } else {
-        // Check if clicking first point to close path
-        const first = state.penPath.points[0];
-        if (state.penPath.points.length >= 2 && Math.hypot(pt.x - first.x, pt.y - first.y) < 10 / state.zoom) {
-          finishPenPath(true);
-          return;
-        }
-        state.penPath.points.push({ x: pt.x, y: pt.y });
-      }
-      dragSession = {
-        mode: 'penHandle',
-        ptIdx: state.penPath.points.length - 1,
-        anchorPt: { x: pt.x, y: pt.y }
-      };
-      renderOverlays();
-      return;
-    }
-
-    // Pencil Tool (N)
-    if (state.tool === 'pencil') {
-      const newPath = {
-        id: genId('path'),
-        type: 'path',
-        name: `鉛筆路徑 ${idCounter}`,
-        points: [{ x: pt.x, y: pt.y }],
-        closed: false,
-        fill: 'none',
-        stroke: state.currentStroke === 'none' ? '#000000' : state.currentStroke,
-        strokeWidth: state.currentStrokeWidth || 2,
-        opacity: 1, dashed: false, visible: true, locked: false
-      };
-      state.shapes.push(newPath);
-      state.selectedIds = [newPath.id];
-      dragSession = {
-        mode: 'pencilDraw',
-        shapeId: newPath.id
-      };
-      renderAll();
-      return;
-    }
-
-    // Text Tool (T)
-    if (state.tool === 'text') {
-      const txt = prompt('請輸入文字內容：', 'Vector Studio');
-      if (txt !== null && txt.trim() !== '') {
-        const tObj = {
-          id: genId('text'),
-          type: 'text',
-          name: `文字: ${txt.slice(0, 10)}`,
-          x: pt.x,
-          y: pt.y,
-          text: txt,
-          fontSize: 32,
-          fontWeight: 'bold',
-          fill: state.currentFill === 'none' ? '#000000' : state.currentFill,
-          stroke: 'none',
-          strokeWidth: 0,
-          opacity: 1, dashed: false, visible: true, locked: false
-        };
-        addShape(tObj);
-        state.selectedIds = [tObj.id];
-        setTool('select');
-        renderAll();
-      }
-      return;
-    }
-
-    // Shape Creation Tools: rect, ellipse, star, line
-    if (['rect', 'ellipse', 'star', 'line'].includes(state.tool)) {
-      const shape = {
-        id: genId(state.tool),
-        type: state.tool,
-        name: getToolDisplayName(state.tool) + ' ' + idCounter,
-        x: pt.x, y: pt.y, width: 1, height: 1,
-        x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y,
-        rx: 0, rotation: 0,
-        fill: state.tool === 'line' ? 'none' : state.currentFill,
-        stroke: state.currentStroke,
-        strokeWidth: state.currentStrokeWidth,
-        opacity: 1, dashed: false, visible: true, locked: false
-      };
-      state.shapes.push(shape);
-      state.selectedIds = [shape.id];
-      dragSession = {
-        mode: 'createShape',
-        shapeId: shape.id,
-        startPt: pt
-      };
-      renderAll();
-    }
-  });
-
-  window.addEventListener('mousemove', (e) => {
-    const pt = screenToCanvas(e.clientX, e.clientY);
-    document.getElementById('statusCoords').textContent = `X: ${Math.round(pt.x)}, Y: ${Math.round(pt.y)}`;
-
-    if (!dragSession) return;
-
-    if (dragSession.mode === 'pan') {
-      state.panX = dragSession.origPanX + (e.clientX - dragSession.startClientX);
-      state.panY = dragSession.origPanY + (e.clientY - dragSession.startClientY);
-      updateTransform();
-      return;
-    }
-
-    if (dragSession.mode === 'move') {
-      let dx = pt.x - dragSession.startPt.x;
-      let dy = pt.y - dragSession.startPt.y;
-      if (e.shiftKey) {
-        if (Math.abs(dx) > Math.abs(dy)) dy = 0;
-        else dx = 0;
-      }
-
-      const candidateBBox = {
-        x: dragSession.origBBox.x + dx,
-        y: dragSession.origBBox.y + dy,
-        width: dragSession.origBBox.width,
-        height: dragSession.origBBox.height
-      };
-      const snap = computeSmartGuides(candidateBBox, state.selectedIds);
-      dx += snap.dx;
-      dy += snap.dy;
-
-      dragSession.origShapes.forEach(orig => {
-        const s = state.shapes.find(item => item.id === orig.id);
-        if (!s) return;
-        if (s.type === 'line') {
-          s.x1 = orig.x1 + dx; s.y1 = orig.y1 + dy;
-          s.x2 = orig.x2 + dx; s.y2 = orig.y2 + dy;
-        } else if (s.type === 'path') {
-          s.points = orig.points.map(p => ({
-            x: p.x + dx,
-            y: p.y + dy,
-            inX: p.inX !== undefined ? p.inX + dx : undefined,
-            inY: p.inY !== undefined ? p.inY + dy : undefined,
-            outX: p.outX !== undefined ? p.outX + dx : undefined,
-            outY: p.outY !== undefined ? p.outY + dy : undefined
-          }));
-        } else {
-          s.x = orig.x + dx;
-          s.y = orig.y + dy;
-        }
-      });
-      dragSession.moved = true;
-      renderArtwork();
-      renderOverlays();
-      syncPropertiesPanel();
-      return;
-    }
-
-    if (dragSession.mode === 'resize') {
-      const ob = dragSession.origBBox;
-      let nx = ob.x, ny = ob.y, nw = ob.width, nh = ob.height;
-      const h = dragSession.handle;
-
-      if (h.includes('e')) nw = Math.max(4, pt.x - ob.x);
-      if (h.includes('s')) nh = Math.max(4, pt.y - ob.y);
-      if (h.includes('w')) {
-        const right = ob.x + ob.width;
-        nx = Math.min(pt.x, right - 4);
-        nw = right - nx;
-      }
-      if (h.includes('n')) {
-        const bottom = ob.y + ob.height;
-        ny = Math.min(pt.y, bottom - 4);
-        nh = bottom - ny;
-      }
-
-      if (e.shiftKey && ob.width > 0 && ob.height > 0) {
-        const ratio = ob.width / ob.height;
-        if (nw / nh > ratio) nw = nh * ratio;
-        else nh = nw / ratio;
-      }
-
-      const sx = ob.width ? nw / ob.width : 1;
-      const sy = ob.height ? nh / ob.height : 1;
-
-      dragSession.origShapes.forEach(orig => {
-        const s = state.shapes.find(item => item.id === orig.id);
-        if (!s) return;
-        if (s.type === 'line') {
-          s.x1 = nx + (orig.x1 - ob.x) * sx;
-          s.y1 = ny + (orig.y1 - ob.y) * sy;
-          s.x2 = nx + (orig.x2 - ob.x) * sx;
-          s.y2 = ny + (orig.y2 - ob.y) * sy;
-        } else if (s.type === 'path') {
-          s.points = orig.points.map(p => ({
-            x: nx + (p.x - ob.x) * sx,
-            y: ny + (p.y - ob.y) * sy,
-            inX: p.inX !== undefined ? nx + (p.inX - ob.x) * sx : undefined,
-            inY: p.inY !== undefined ? ny + (p.inY - ob.y) * sy : undefined,
-            outX: p.outX !== undefined ? nx + (p.outX - ob.x) * sx : undefined,
-            outY: p.outY !== undefined ? ny + (p.outY - ob.y) * sy : undefined
-          }));
-        } else if (s.type === 'text') {
-          s.x = nx + (orig.x - ob.x) * sx;
-          s.y = ny + (orig.y - ob.y) * sy;
-          s.fontSize = Math.max(8, Math.round((orig.fontSize || 28) * sy));
-        } else {
-          s.x = nx + (orig.x - ob.x) * sx;
-          s.y = ny + (orig.y - ob.y) * sy;
-          s.width = Math.max(2, orig.width * sx);
-          s.height = Math.max(2, orig.height * sy);
-        }
-      });
-      renderArtwork();
-      renderOverlays();
-      syncPropertiesPanel();
-      return;
-    }
-
-    if (dragSession.mode === 'marquee') {
-      renderOverlays();
-      const x = Math.min(dragSession.startPt.x, pt.x);
-      const y = Math.min(dragSession.startPt.y, pt.y);
-      const w = Math.abs(pt.x - dragSession.startPt.x);
-      const h = Math.abs(pt.y - dragSession.startPt.y);
-      const mRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      mRect.setAttribute('x', x); mRect.setAttribute('y', y);
-      mRect.setAttribute('width', w); mRect.setAttribute('height', h);
-      mRect.setAttribute('fill', 'rgba(38,128,235,0.12)');
-      mRect.setAttribute('stroke', '#2680eb');
-      mRect.setAttribute('stroke-width', 1 / state.zoom);
-      mRect.setAttribute('stroke-dasharray', `${3 / state.zoom}`);
-      overlayLayer.appendChild(mRect);
-      dragSession.rect = { x, y, width: w, height: h };
-      return;
-    }
-
-    if (dragSession.mode === 'createShape') {
-      const s = state.shapes.find(item => item.id === dragSession.shapeId);
-      if (!s) return;
-      const sx = dragSession.startPt.x;
-      const sy = dragSession.startPt.y;
-
-      if (s.type === 'line') {
-        s.x2 = pt.x;
-        s.y2 = pt.y;
-        if (e.shiftKey) {
-          const angle = Math.atan2(pt.y - sy, pt.x - sx);
-          const snapped = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
-          const dist = Math.hypot(pt.x - sx, pt.y - sy);
-          s.x2 = sx + Math.cos(snapped) * dist;
-          s.y2 = sy + Math.sin(snapped) * dist;
-        }
-      } else {
-        let w = Math.abs(pt.x - sx);
-        let h = Math.abs(pt.y - sy);
-        if (e.shiftKey) {
-          const side = Math.max(w, h);
-          w = side; h = side;
-        }
-        s.x = pt.x < sx ? sx - w : sx;
-        s.y = pt.y < sy ? sy - h : sy;
-        s.width = Math.max(2, w);
-        s.height = Math.max(2, h);
-      }
-      renderArtwork();
-      renderOverlays();
-      syncPropertiesPanel();
-      return;
-    }
-
-    if (dragSession.mode === 'penHandle') {
-      const p = state.penPath.points[dragSession.ptIdx];
-      const dx = pt.x - p.x;
-      const dy = pt.y - p.y;
-      p.outX = p.x + dx;
-      p.outY = p.y + dy;
-      p.inX = p.x - dx;
-      p.inY = p.y - dy;
-      renderOverlays();
-      return;
-    }
-
-    if (dragSession.mode === 'pencilDraw') {
-      const s = state.shapes.find(item => item.id === dragSession.shapeId);
-      if (!s) return;
-      const last = s.points[s.points.length - 1];
-      if (Math.hypot(pt.x - last.x, pt.y - last.y) > 4 / state.zoom) {
-        s.points.push({ x: pt.x, y: pt.y });
-        renderArtwork();
-      }
-      return;
-    }
-
-    if (dragSession.mode === 'dragAnchor') {
-      const s = state.shapes.find(item => item.id === dragSession.shapeId);
-      if (!s) return;
-      const dx = pt.x - dragSession.startPt.x;
-      const dy = pt.y - dragSession.startPt.y;
-      const orig = dragSession.origPt;
-      const p = s.points[dragSession.ptIdx];
-      p.x = orig.x + dx;
-      p.y = orig.y + dy;
-      if (orig.inX !== undefined) { p.inX = orig.inX + dx; p.inY = orig.inY + dy; }
-      if (orig.outX !== undefined) { p.outX = orig.outX + dx; p.outY = orig.outY + dy; }
-      renderArtwork();
-      renderOverlays();
-      return;
-    }
-
-    if (dragSession.mode === 'dragKnob') {
-      const s = state.shapes.find(item => item.id === dragSession.shapeId);
-      if (!s) return;
-      const p = s.points[dragSession.ptIdx];
-      if (dragSession.dir === 'in') {
-        p.inX = pt.x; p.inY = pt.y;
-        if (!e.altKey) {
-          p.outX = p.x - (pt.x - p.x);
-          p.outY = p.y - (pt.y - p.y);
-        }
-      } else {
-        p.outX = pt.x; p.outY = pt.y;
-        if (!e.altKey) {
-          p.inX = p.x - (pt.x - p.x);
-          p.inY = p.y - (pt.y - p.y);
-        }
-      }
-      renderArtwork();
-      renderOverlays();
-    }
-  });
-
-  window.addEventListener('mouseup', () => {
-    if (!dragSession) return;
-    guidesLayer.innerHTML = '';
-
-    if (dragSession.mode === 'pan') {
-      viewport.style.cursor = state.tool === 'hand' || state.spacePanning ? 'grab' : 'default';
-    } else if (dragSession.mode === 'marquee' && dragSession.rect) {
-      const r = dragSession.rect;
-      const hits = state.shapes.filter(s => {
-        if (!s.visible || s.locked) return false;
-        const b = getShapeBBox(s);
-        return !(b.x + b.width < r.x || b.x > r.x + r.width || b.y + b.height < r.y || b.y > r.y + r.height);
-      }).map(s => s.id);
-      state.selectedIds = Array.from(new Set([...state.selectedIds, ...hits]));
-      renderAll();
-    } else if (dragSession.mode === 'pencilDraw') {
-      const s = state.shapes.find(item => item.id === dragSession.shapeId);
-      if (s && s.points.length > 2) {
-        s.points = simplifyPoints(s.points, 2.5);
-        smoothPathPoints(s.points);
-      }
-      pushHistory();
-      renderAll();
-    } else if (['move', 'resize', 'createShape', 'dragAnchor', 'dragKnob'].includes(dragSession.mode)) {
-      if (dragSession.mode !== 'move' || dragSession.moved) {
-        pushHistory();
-      }
-      renderAll();
-    }
-
-    dragSession = null;
-  });
-
-  // Wheel Zoom
-  viewport.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    if (e.ctrlKey || e.metaKey || e.altKey) {
-      const factor = e.deltaY < 0 ? 1.12 : 0.89;
-      zoomAt(e.clientX, e.clientY, factor);
-    } else {
-      state.panX -= e.deltaX;
-      state.panY -= e.deltaY;
-      updateTransform();
-    }
-  }, { passive: false });
-
-  function zoomAt(clientX, clientY, factor) {
-    const rect = svg.getBoundingClientRect();
-    const mx = clientX - rect.left;
-    const my = clientY - rect.top;
-    const newZoom = Math.min(8, Math.max(0.1, state.zoom * factor));
-    state.panX = mx - ((mx - state.panX) / state.zoom) * newZoom;
-    state.panY = my - ((my - state.panY) / state.zoom) * newZoom;
-    state.zoom = newZoom;
-    updateTransform();
-    renderOverlays();
-  }
-
-  function findTopShapeAt(targetEl) {
-    let el = targetEl;
-    while (el && el !== svg) {
-      if (el.dataset && el.dataset.id) return el.dataset.id;
-      el = el.parentNode;
-    }
-    return null;
-  }
-
-  function finishPenPath(closed = false) {
-    if (!state.penPath || state.penPath.points.length < 2) {
-      state.penPath = null;
-      renderOverlays();
-      return;
-    }
-    const newPath = {
-      id: genId('path'),
-      type: 'path',
-      name: `鋼筆路徑 ${idCounter}`,
-      points: state.penPath.points,
-      closed,
-      fill: closed ? state.currentFill : 'none',
-      stroke: state.currentStroke,
-      strokeWidth: state.currentStrokeWidth,
-      opacity: 1, dashed: false, visible: true, locked: false
-    };
-    state.penPath = null;
-    addShape(newPath);
-    state.selectedIds = [newPath.id];
-    renderAll();
-  }
-
-  // Ramer-Douglas-Peucker Simplification & Catmull-Rom smoothing for Pencil tool
-  function simplifyPoints(pts, tol) {
-    if (pts.length <= 2) return pts;
-    const first = pts[0], last = pts[pts.length - 1];
-    let maxDist = 0, index = 0;
-    for (let i = 1; i < pts.length - 1; i++) {
-      const d = pointToSegDist(pts[i], first, last);
-      if (d > maxDist) { maxDist = d; index = i; }
-    }
-    if (maxDist > tol) {
-      const left = simplifyPoints(pts.slice(0, index + 1), tol);
-      const right = simplifyPoints(pts.slice(index), tol);
-      return left.slice(0, -1).concat(right);
-    }
-    return [first, last];
-  }
-
-  function pointToSegDist(p, a, b) {
-    const dx = b.x - a.x, dy = b.y - a.y;
-    if (dx === 0 && dy === 0) return Math.hypot(p.x - a.x, p.y - a.y);
-    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
-    return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
-  }
-
-  function smoothPathPoints(pts) {
-    for (let i = 1; i < pts.length - 1; i++) {
-      const prev = pts[i - 1], curr = pts[i], next = pts[i + 1];
-      const tx = (next.x - prev.x) * 0.22;
-      const ty = (next.y - prev.y) * 0.22;
-      curr.inX = curr.x - tx;
-      curr.inY = curr.y - ty;
-      curr.outX = curr.x + tx;
-      curr.outY = curr.y + ty;
-    }
-  }
-
-  // ===== Tool & Shortcut System =====
-  function setTool(toolName) {
-    if (state.tool === 'pen' && toolName !== 'pen' && state.penPath) {
-      finishPenPath(false);
-    }
-    state.tool = toolName;
-    document.querySelectorAll('.tool-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.tool === toolName);
-    });
-    viewport.style.cursor = toolName === 'hand' ? 'grab' : (toolName === 'zoom' ? 'zoom-in' : 'default');
-    document.getElementById('statusTool').textContent = `工具: ${getToolDisplayName(toolName)}`;
-    renderOverlays();
-  }
-
-  function getToolDisplayName(t) {
-    const map = {
-      select: '選取工具 (V)',
-      direct: '直接選取工具 (A)',
-      pen: '鋼筆工具 (P)',
-      pencil: '鉛筆工具 (N)',
-      line: '線段工具 (\\)',
-      rect: '矩形工具 (M)',
-      ellipse: '橢圓工具 (L)',
-      star: '星形工具',
-      text: '文字工具 (T)',
-      eyedropper: '滴管工具 (I)',
-      hand: '手形工具 (H)',
-      zoom: '縮放工具 (Z)'
-    };
-    return map[t] || t;
-  }
-
-  window.addEventListener('keydown', (e) => {
-    // Ignore shortcuts when typing in input/select
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
-      if (e.key === 'Escape') document.activeElement.blur();
-      return;
-    }
-
-    const ctrl = e.ctrlKey || e.metaKey;
-    const key = e.key.toLowerCase();
-
-    // Spacebar temporary hand pan
-    if (e.code === 'Space' && !state.spacePanning) {
-      e.preventDefault();
-      state.spacePanning = true;
-      viewport.style.cursor = 'grab';
-      return;
-    }
-
-    // Undo / Redo
-    if (ctrl && key === 'z') {
-      e.preventDefault();
-      if (e.shiftKey) redo();
-      else undo();
-      return;
-    }
-
-    // Select All
-    if (ctrl && key === 'a') {
-      e.preventDefault();
-      state.selectedIds = state.shapes.filter(s => s.visible && !s.locked).map(s => s.id);
-      setTool('select');
-      renderAll();
-      return;
-    }
-
-    // Group / Ungroup
-    if (ctrl && key === 'g') {
-      e.preventDefault();
-      if (e.shiftKey) ungroupSelected();
-      else groupSelected();
-      return;
-    }
-
-    // Arrange Z-Order (Ctrl + ] / [)
-    if (ctrl && (e.key === ']' || e.key === '[')) {
-      e.preventDefault();
-      arrangeZOrder(e.key === ']' ? 1 : -1, e.shiftKey);
-      return;
-    }
-
-    // Smart Guides toggle (Ctrl + U)
-    if (ctrl && key === 'u') {
-      e.preventDefault();
-      state.smartGuides = !state.smartGuides;
-      document.getElementById('chkSmartGuides').checked = state.smartGuides;
-      return;
-    }
-
-    // Zoom shortcuts
-    if (ctrl && (e.key === '=' || e.key === '+')) { e.preventDefault(); state.zoom = Math.min(8, state.zoom * 1.25); updateTransform(); return; }
-    if (ctrl && e.key === '-') { e.preventDefault(); state.zoom = Math.max(0.1, state.zoom * 0.8); updateTransform(); return; }
-    if (ctrl && e.key === '0') { e.preventDefault(); centerArtboard(); return; }
-
-    // Escape / Enter for Pen Tool or Deselect
-    if (e.key === 'Escape' || e.key === 'Enter') {
-      if (state.tool === 'pen' && state.penPath) {
-        finishPenPath(false);
-        return;
-      }
-      if (e.key === 'Escape') {
-        state.selectedIds = [];
-        state.selectedAnchor = null;
-        renderAll();
-        return;
-      }
-    }
-
-    // Delete selected
-    if (e.key === 'Backspace' || e.key === 'Delete') {
-      deleteSelected();
-      return;
-    }
-
-    // Arrow key nudging
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && state.selectedIds.length > 0) {
-      e.preventDefault();
-      const step = e.shiftKey ? 10 : 1;
-      const dx = e.key === 'ArrowLeft' ? -step : (e.key === 'ArrowRight' ? step : 0);
-      const dy = e.key === 'ArrowUp' ? -step : (e.key === 'ArrowDown' ? step : 0);
-      nudgeSelected(dx, dy);
-      return;
-    }
-
-    // Color Shortcuts: X, Shift+X, D, /
-    if (!ctrl && key === 'x') {
-      if (e.shiftKey) swapFillAndStroke();
-      else {
-        state.activeColorTarget = state.activeColorTarget === 'fill' ? 'stroke' : 'fill';
-        updateColorSwatchesUI();
-      }
-      return;
-    }
-    if (!ctrl && key === 'd') {
-      applyColorChange('fill', '#ffffff');
-      applyColorChange('stroke', '#000000');
-      return;
-    }
-    if (!ctrl && e.key === '/') {
-      applyColorChange(state.activeColorTarget, 'none');
-      return;
-    }
-
-    // Tool Single-Key Shortcuts (Adobe Illustrator)
-    if (!ctrl && !e.altKey) {
-      const toolMap = {
-        v: 'select',
-        a: 'direct',
-        p: 'pen',
-        n: 'pencil',
-        '\\': 'line',
-        m: 'rect',
-        l: 'ellipse',
-        t: 'text',
-        i: 'eyedropper',
-        h: 'hand',
-        z: 'zoom'
-      };
-      if (toolMap[key]) {
-        setTool(toolMap[key]);
-      }
-    }
-  });
-
-  window.addEventListener('keyup', (e) => {
-    if (e.code === 'Space') {
-      state.spacePanning = false;
-      viewport.style.cursor = state.tool === 'hand' ? 'grab' : 'default';
-    }
-  });
-
-  // ===== Actions: Group, Arrange, Align, Pathfinder, Colors =====
-  function groupSelected() {
-    if (state.selectedIds.length < 2) return;
-    const gid = genId('grp');
-    state.shapes.forEach(s => {
-      if (state.selectedIds.includes(s.id)) s.groupId = gid;
-    });
-    pushHistory();
-    renderAll();
-  }
-
-  function ungroupSelected() {
-    let changed = false;
-    state.shapes.forEach(s => {
-      if (state.selectedIds.includes(s.id) && s.groupId) {
-        delete s.groupId;
-        changed = true;
-      }
-    });
-    if (changed) { pushHistory(); renderAll(); }
-  }
-
-  function arrangeZOrder(dir, extreme = false) {
-    if (state.selectedIds.length === 0) return;
-    const selected = state.shapes.filter(s => state.selectedIds.includes(s.id));
-    const unselected = state.shapes.filter(s => !state.selectedIds.includes(s.id));
-
-    if (extreme) {
-      state.shapes = dir > 0 ? [...unselected, ...selected] : [...selected, ...unselected];
-    } else {
-      if (dir > 0) {
-        for (let i = state.shapes.length - 2; i >= 0; i--) {
-          if (state.selectedIds.includes(state.shapes[i].id) && !state.selectedIds.includes(state.shapes[i + 1].id)) {
-            [state.shapes[i], state.shapes[i + 1]] = [state.shapes[i + 1], state.shapes[i]];
-          }
-        }
-      } else {
-        for (let i = 1; i < state.shapes.length; i++) {
-          if (state.selectedIds.includes(state.shapes[i].id) && !state.selectedIds.includes(state.shapes[i - 1].id)) {
-            [state.shapes[i], state.shapes[i - 1]] = [state.shapes[i - 1], state.shapes[i]];
-          }
-        }
-      }
-    }
-    pushHistory();
-    renderAll();
-  }
-
-  function alignSelected(mode) {
-    if (state.selectedIds.length === 0) return;
-    // Align to selection bounds if >1, else align to Artboard
-    const refBox = state.selectedIds.length > 1
-      ? getSelectionBBox()
-      : { x: 0, y: 0, width: state.artboardW, height: state.artboardH };
-
-    state.selectedIds.forEach(id => {
-      const s = state.shapes.find(item => item.id === id);
-      if (!s) return;
-      const b = getShapeBBox(s);
-      let dx = 0, dy = 0;
-      if (mode === 'left') dx = refBox.x - b.x;
-      if (mode === 'centerH') dx = (refBox.x + refBox.width / 2) - (b.x + b.width / 2);
-      if (mode === 'right') dx = (refBox.x + refBox.width) - (b.x + b.width);
-      if (mode === 'top') dy = refBox.y - b.y;
-      if (mode === 'centerV') dy = (refBox.y + refBox.height / 2) - (b.y + b.height / 2);
-      if (mode === 'bottom') dy = (refBox.y + refBox.height) - (b.y + b.height);
-      translateShape(s, dx, dy);
-    });
-    pushHistory();
-    renderAll();
-  }
-
-  function translateShape(s, dx, dy) {
-    if (s.type === 'line') {
-      s.x1 += dx; s.y1 += dy; s.x2 += dx; s.y2 += dy;
-    } else if (s.type === 'path') {
-      s.points.forEach(p => {
-        p.x += dx; p.y += dy;
-        if (p.inX !== undefined) { p.inX += dx; p.inY += dy; }
-        if (p.outX !== undefined) { p.outX += dx; p.outY += dy; }
-      });
-    } else {
-      s.x += dx; s.y += dy;
-    }
-  }
-
-  function nudgeSelected(dx, dy) {
-    state.selectedIds.forEach(id => {
-      const s = state.shapes.find(item => item.id === id);
-      if (s) translateShape(s, dx, dy);
-    });
-    pushHistory();
-    renderAll();
-  }
-
-  function deleteSelected() {
-    if (state.selectedIds.length === 0) return;
-    state.shapes = state.shapes.filter(s => !state.selectedIds.includes(s.id));
-    state.selectedIds = [];
-    state.selectedAnchor = null;
-    pushHistory();
-    renderAll();
-  }
-
-  // Pathfinder (Boolean Compound Path Operations)
-  function applyPathfinder(op) {
-    if (state.selectedIds.length < 2) {
-      alert('請先選取至少兩個向量物件再使用路徑管理員。');
-      return;
-    }
-    const targets = state.shapes.filter(s => state.selectedIds.includes(s.id));
-    const topStyle = targets[targets.length - 1];
-    const bottomStyle = targets[0];
-
-    // Convert all to paths and combine subpaths
-    const combinedPoints = [];
-    let dCombined = '';
-    targets.forEach(t => {
-      const pShape = convertShapeToPath(JSON.parse(JSON.stringify(t)));
-      dCombined += ' ' + buildPathD(pShape.points, true);
-    });
-
-    // For clean compound SVG path representation:
-    const compoundObj = {
-      id: genId('path'),
-      type: 'path',
-      name: `複合路徑 (${op})`,
-      points: convertShapeToPath(JSON.parse(JSON.stringify(bottomStyle))).points,
-      closed: true,
-      fill: op === 'subtract' ? bottomStyle.fill : topStyle.fill,
-      stroke: topStyle.stroke,
-      strokeWidth: topStyle.strokeWidth,
-      fillRule: (op === 'exclude' || op === 'subtract') ? 'evenodd' : 'nonzero',
-      opacity: 1, dashed: false, visible: true, locked: false
-    };
-
-    // Approximate bounding boolean for crisp geometric results on overlapping shapes
-    const b1 = getShapeBBox(targets[0]);
-    const b2 = getShapeBBox(targets[1]);
-    if (op === 'intersect') {
-      const ix = Math.max(b1.x, b2.x);
-      const iy = Math.max(b1.y, b2.y);
-      const iw = Math.min(b1.x + b1.width, b2.x + b2.width) - ix;
-      const ih = Math.min(b1.y + b1.height, b2.y + b2.height) - iy;
-      if (iw > 0 && ih > 0) {
-        compoundObj.points = [
-          { x: ix, y: iy }, { x: ix + iw, y: iy },
-          { x: ix + iw, y: iy + ih }, { x: ix, y: iy + ih }
-        ];
-      }
-    } else if (op === 'unite') {
-      const ux = Math.min(b1.x, b2.x);
-      const uy = Math.min(b1.y, b2.y);
-      const uw = Math.max(b1.x + b1.width, b2.x + b2.width) - ux;
-      const uh = Math.max(b1.y + b1.height, b2.y + b2.height) - uy;
-      compoundObj.points = [
-        { x: ux, y: uy }, { x: ux + uw, y: uy },
-        { x: ux + uw, y: uy + uh }, { x: ux, y: uy + uh }
-      ];
-    }
-
-    state.shapes = state.shapes.filter(s => !state.selectedIds.includes(s.id));
-    state.shapes.push(compoundObj);
-    state.selectedIds = [compoundObj.id];
-    pushHistory();
-    renderAll();
-  }
-
-  function applyColorChange(target, color) {
-    if (target === 'fill') state.currentFill = color;
-    else state.currentStroke = color;
-
-    if (state.selectedIds.length > 0) {
-      state.selectedIds.forEach(id => {
-        const s = state.shapes.find(item => item.id === id);
-        if (!s) return;
-        if (target === 'fill' && s.type !== 'line') s.fill = color;
-        if (target === 'stroke') s.stroke = color;
-      });
-      pushHistory();
-    }
-    renderAll();
-  }
-
-  function swapFillAndStroke() {
-    const tmp = state.currentFill;
-    state.currentFill = state.currentStroke;
-    state.currentStroke = tmp;
-    if (state.selectedIds.length > 0) {
-      state.selectedIds.forEach(id => {
-        const s = state.shapes.find(item => item.id === id);
-        if (!s || s.type === 'line') return;
-        const f = s.fill;
-        s.fill = s.stroke;
-        s.stroke = f;
-      });
-      pushHistory();
-    }
-    renderAll();
-  }
-
-  function updateColorSwatchesUI() {
-    const fillBox = document.getElementById('fillSwatchBox');
-    const strokeBox = document.getElementById('strokeSwatchBox');
-
-    fillBox.classList.toggle('focused', state.activeColorTarget === 'fill');
-    strokeBox.classList.toggle('focused', state.activeColorTarget === 'stroke');
-
-    if (state.currentFill === 'none') {
-      fillBox.classList.add('none-slash');
-      fillBox.style.backgroundColor = '#ffffff';
-    } else {
-      fillBox.classList.remove('none-slash');
-      fillBox.style.backgroundColor = state.currentFill;
-      document.getElementById('inpFillColor').value = normalizeHex(state.currentFill);
-    }
-
-    if (state.currentStroke === 'none') {
-      strokeBox.classList.add('none-slash');
-      strokeBox.style.backgroundColor = '#ffffff';
-    } else {
-      strokeBox.classList.remove('none-slash');
-      strokeBox.style.backgroundColor = state.currentStroke;
-      document.getElementById('inpStrokeColor').value = normalizeHex(state.currentStroke);
-    }
-  }
-
-  function normalizeHex(c) {
-    if (!c || c === 'none' || !c.startsWith('#')) return '#000000';
-    return c.length === 7 ? c : '#000000';
-  }
-
-  // ===== Inspector & Layers Sync =====
-  function syncPropertiesPanel() {
-    document.getElementById('inpArtW').value = state.artboardW;
-    document.getElementById('inpArtH').value = state.artboardH;
-
-    const bbox = getSelectionBBox();
-    const first = state.selectedIds.length > 0
-      ? state.shapes.find(s => s.id === state.selectedIds[0])
-      : null;
-
-    if (bbox && first) {
-      document.getElementById('inpX').value = Math.round(bbox.x);
-      document.getElementById('inpY').value = Math.round(bbox.y);
-      document.getElementById('inpW').value = Math.round(bbox.width);
-      document.getElementById('inpH').value = Math.round(bbox.height);
-      document.getElementById('inpRot').value = first.rotation || 0;
-      document.getElementById('inpRx').value = first.rx || 0;
-      document.getElementById('inpStrokeWidth').value = first.strokeWidth ?? 2;
-      document.getElementById('inpOpacity').value = Math.round((first.opacity ?? 1) * 100);
-      document.getElementById('chkDashed').checked = !!first.dashed;
-
-      if (first.fill && first.fill !== 'none') state.currentFill = first.fill;
-      if (first.stroke && first.stroke !== 'none') state.currentStroke = first.stroke;
-
-      const isText = first.type === 'text';
-      document.getElementById('textProps').style.display = isText ? 'block' : 'none';
-      if (isText) {
-        document.getElementById('inpTextContent').value = first.text || '';
-        document.getElementById('inpFontSize').value = first.fontSize || 28;
-        document.getElementById('selFontWeight').value = first.fontWeight || 'normal';
-      }
-    } else {
-      ['inpX', 'inpY', 'inpW', 'inpH', 'inpRot', 'inpRx'].forEach(id => {
-        document.getElementById(id).value = '';
-      });
-      document.getElementById('textProps').style.display = 'none';
-    }
-  }
-
-  function renderLayersPanel() {
-    const list = document.getElementById('layersList');
-    list.innerHTML = '';
-    [...state.shapes].reverse().forEach(s => {
-      const row = document.createElement('div');
-      row.className = 'layer-item' + (state.selectedIds.includes(s.id) ? ' selected' : '');
-      row.innerHTML = `
-        <button class="layer-btn" data-act="vis" title="顯示/隱藏">${s.visible ? '👁' : '—'}</button>
-        <button class="layer-btn" data-act="lock" title="鎖定/解鎖">${s.locked ? '🔒' : '🔓'}</button>
-        <span class="layer-name">${s.groupId ? '📁 ' : ''}${s.name}</span>
-      `;
-      row.addEventListener('click', (e) => {
-        const act = e.target.dataset.act;
-        if (act === 'vis') {
-          s.visible = !s.visible;
-          pushHistory();
-          renderAll();
-          return;
-        }
-        if (act === 'lock') {
-          s.locked = !s.locked;
-          renderAll();
-          return;
-        }
-        if (e.shiftKey) {
-          if (state.selectedIds.includes(s.id)) state.selectedIds = state.selectedIds.filter(id => id !== s.id);
-          else state.selectedIds.push(s.id);
-        } else {
-          state.selectedIds = [s.id];
-        }
-        renderAll();
-      });
-      list.appendChild(row);
-    });
-  }
-
-  // ===== Import & Export SVG / PNG =====
-  function exportSvg() {
-    const clone = artworkLayer.cloneNode(true);
-    const svgText = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${state.artboardW} ${state.artboardH}" width="${state.artboardW}" height="${state.artboardH}">
-  ${clone.innerHTML}
-</svg>`;
-    downloadBlob(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }), 'vector-artwork.svg');
-  }
-
-  function exportPng() {
-    const scale = 2; // 2x Retina PNG
-    const svgText = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${state.artboardW} ${state.artboardH}" width="${state.artboardW * scale}" height="${state.artboardH * scale}">
-  ${artworkLayer.innerHTML}
-</svg>`;
-    const img = new Image();
-    const url = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }));
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = state.artboardW * scale;
-      canvas.height = state.artboardH * scale;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0);
-      URL.revokeObjectURL(url);
-      canvas.toBlob(blob => downloadBlob(blob, 'vector-artwork@2x.png'), 'image/png');
-    };
-    img.src = url;
-  }
-
-  function downloadBlob(blob, filename) {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }
-
-  function importSvgFile(file) {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(ev.target.result, 'image/svg+xml');
-      const elements = doc.querySelectorAll('rect, circle, ellipse, line, polygon, path, text');
-      elements.forEach(el => {
-        const tag = el.tagName.toLowerCase();
-        const fill = el.getAttribute('fill') || '#000000';
-        const stroke = el.getAttribute('stroke') || 'none';
-        const strokeWidth = parseFloat(el.getAttribute('stroke-width')) || 1;
-        const base = {
-          fill, stroke, strokeWidth,
-          opacity: parseFloat(el.getAttribute('opacity')) || 1,
-          dashed: false, visible: true, locked: false
-        };
-
-        if (tag === 'rect') {
-          state.shapes.push({
-            ...base, id: genId('rect'), type: 'rect', name: '匯入矩形',
-            x: parseFloat(el.getAttribute('x')) || 0,
-            y: parseFloat(el.getAttribute('y')) || 0,
-            width: parseFloat(el.getAttribute('width')) || 50,
-            height: parseFloat(el.getAttribute('height')) || 50,
-            rx: parseFloat(el.getAttribute('rx')) || 0
-          });
-        } else if (tag === 'circle' || tag === 'ellipse') {
-          const cx = parseFloat(el.getAttribute('cx')) || 0;
-          const cy = parseFloat(el.getAttribute('cy')) || 0;
-          const rx = parseFloat(el.getAttribute(tag === 'circle' ? 'r' : 'rx')) || 25;
-          const ry = parseFloat(el.getAttribute(tag === 'circle' ? 'r' : 'ry')) || 25;
-          state.shapes.push({
-            ...base, id: genId('ellipse'), type: 'ellipse', name: '匯入橢圓',
-            x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2
-          });
-        } else if (tag === 'line') {
-          state.shapes.push({
-            ...base, id: genId('line'), type: 'line', name: '匯入線段',
-            x1: parseFloat(el.getAttribute('x1')) || 0,
-            y1: parseFloat(el.getAttribute('y1')) || 0,
-            x2: parseFloat(el.getAttribute('x2')) || 50,
-            y2: parseFloat(el.getAttribute('y2')) || 50
-          });
-        } else if (tag === 'path') {
-          const d = el.getAttribute('d') || '';
-          const pts = parseSimpleSvgPath(d);
-          if (pts.length > 0) {
-            state.shapes.push({
-              ...base, id: genId('path'), type: 'path', name: '匯入路徑',
-              points: pts, closed: /z/i.test(d)
-            });
-          }
-        }
-      });
-      pushHistory();
-      renderAll();
-    };
-    reader.readAsText(file);
-  }
-
-  function parseSimpleSvgPath(d) {
-    const nums = d.match(/-?\d+(\.\d+)?/g);
-    if (!nums) return [];
-    const pts = [];
-    for (let i = 0; i < nums.length - 1; i += 2) {
-      pts.push({ x: parseFloat(nums[i]), y: parseFloat(nums[i + 1]) });
-    }
-    return pts;
-  }
-
-  // ===== UI Bindings =====
-  function bindEvents() {
-    // Toolbar buttons
-    document.querySelectorAll('.tool-btn').forEach(btn => {
-      btn.addEventListener('click', () => setTool(btn.dataset.tool));
-    });
-
-    // Swatches
-    document.getElementById('fillSwatchBox').addEventListener('click', () => {
-      state.activeColorTarget = 'fill';
-      updateColorSwatchesUI();
-    });
-    document.getElementById('strokeSwatchBox').addEventListener('click', () => {
-      state.activeColorTarget = 'stroke';
-      updateColorSwatchesUI();
-    });
-    document.getElementById('btnDefaultColors').addEventListener('click', () => {
-      applyColorChange('fill', '#ffffff');
-      applyColorChange('stroke', '#000000');
-    });
-    document.getElementById('btnSwapColors').addEventListener('click', swapFillAndStroke);
-    document.getElementById('btnNoneColor').addEventListener('click', () => {
-      applyColorChange(state.activeColorTarget, 'none');
-    });
-
-    // Inspector Tabs
-    document.querySelectorAll('.panel-tab').forEach(tab => {
-      tab.addEventListener('click', () => {
-        document.querySelectorAll('.panel-tab').forEach(t => t.classList.remove('active'));
-        document.querySelectorAll('.panel-content').forEach(c => c.classList.remove('active'));
-        tab.classList.add('active');
-        document.getElementById(`tab-${tab.dataset.tab}`).classList.add('active');
-      });
-    });
-
-    // Artboard inputs
-    document.getElementById('inpArtW').addEventListener('change', (e) => {
-      state.artboardW = Math.max(50, parseInt(e.target.value, 10) || 800);
-      pushHistory(); renderAll();
-    });
-    document.getElementById('inpArtH').addEventListener('change', (e) => {
-      state.artboardH = Math.max(50, parseInt(e.target.value, 10) || 600);
-      pushHistory(); renderAll();
-    });
-
-    // Transform inputs
-    ['inpX', 'inpY', 'inpW', 'inpH', 'inpRot', 'inpRx'].forEach(id => {
-      document.getElementById(id).addEventListener('change', (e) => {
-        if (state.selectedIds.length === 0) return;
-        const val = parseFloat(e.target.value) || 0;
-        const bbox = getSelectionBBox();
-        state.selectedIds.forEach(sid => {
-          const s = state.shapes.find(item => item.id === sid);
-          if (!s) return;
-          if (id === 'inpX') translateShape(s, val - bbox.x, 0);
-          if (id === 'inpY') translateShape(s, 0, val - bbox.y);
-          if (id === 'inpW' && s.width !== undefined) s.width = Math.max(1, val);
-          if (id === 'inpH' && s.height !== undefined) s.height = Math.max(1, val);
-          if (id === 'inpRot') s.rotation = val;
-          if (id === 'inpRx' && s.type === 'rect') s.rx = Math.max(0, val);
-        });
-        pushHistory(); renderAll();
-      });
-    });
-
-    // Appearance inputs
-    document.getElementById('inpFillColor').addEventListener('input', (e) => applyColorChange('fill', e.target.value));
-    document.getElementById('inpStrokeColor').addEventListener('input', (e) => applyColorChange('stroke', e.target.value));
-    document.getElementById('btnFillNone').addEventListener('click', () => applyColorChange('fill', 'none'));
-    document.getElementById('btnStrokeNone').addEventListener('click', () => applyColorChange('stroke', 'none'));
-
-    document.getElementById('inpStrokeWidth').addEventListener('change', (e) => {
-      const w = Math.max(0, parseFloat(e.target.value) || 0);
-      state.currentStrokeWidth = w;
-      state.selectedIds.forEach(id => {
-        const s = state.shapes.find(item => item.id === id);
-        if (s) s.strokeWidth = w;
-      });
-      pushHistory(); renderAll();
-    });
-
-    document.getElementById('inpOpacity').addEventListener('change', (e) => {
-      const op = Math.min(100, Math.max(0, parseFloat(e.target.value) || 100)) / 100;
-      state.selectedIds.forEach(id => {
-        const s = state.shapes.find(item => item.id === id);
-        if (s) s.opacity = op;
-      });
-      pushHistory(); renderAll();
-    });
-
-    document.getElementById('chkDashed').addEventListener('change', (e) => {
-      state.selectedIds.forEach(id => {
-        const s = state.shapes.find(item => item.id === id);
-        if (s) s.dashed = e.target.checked;
-      });
-      pushHistory(); renderAll();
-    });
-
-    // Text inputs
-    document.getElementById('inpTextContent').addEventListener('input', (e) => {
-      const s = state.shapes.find(item => item.id === state.selectedIds[0]);
-      if (s && s.type === 'text') { s.text = e.target.value; renderArtwork(); renderOverlays(); renderLayersPanel(); }
-    });
-    document.getElementById('inpFontSize').addEventListener('change', (e) => {
-      const s = state.shapes.find(item => item.id === state.selectedIds[0]);
-      if (s && s.type === 'text') { s.fontSize = Math.max(6, parseInt(e.target.value, 10) || 28); pushHistory(); renderAll(); }
-    });
-    document.getElementById('selFontWeight').addEventListener('change', (e) => {
-      const s = state.shapes.find(item => item.id === state.selectedIds[0]);
-      if (s && s.type === 'text') { s.fontWeight = e.target.value; pushHistory(); renderAll(); }
-    });
-
-    // Align & Pathfinder
-    document.querySelectorAll('[data-align]').forEach(btn => {
-      btn.addEventListener('click', () => alignSelected(btn.dataset.align));
-    });
-    document.querySelectorAll('[data-pf]').forEach(btn => {
-      btn.addEventListener('click', () => applyPathfinder(btn.dataset.pf));
-    });
-
-    document.getElementById('btnBringFront').addEventListener('click', () => arrangeZOrder(1, true));
-    document.getElementById('btnSendBack').addEventListener('click', () => arrangeZOrder(-1, true));
-    document.getElementById('btnDeleteSelected').addEventListener('click', deleteSelected);
-
-    // Topbar buttons
-    document.getElementById('btnNewDoc').addEventListener('click', () => {
-      if (confirm('確定要清空目前畫布嗎？')) {
-        state.shapes = [];
-        state.selectedIds = [];
-        pushHistory(); renderAll();
-      }
-    });
-    document.getElementById('btnImportSvg').addEventListener('click', () => document.getElementById('svgFileInput').click());
-    document.getElementById('svgFileInput').addEventListener('change', (e) => {
-      if (e.target.files[0]) importSvgFile(e.target.files[0]);
-      e.target.value = '';
-    });
-
-    document.getElementById('btnUndo').addEventListener('click', undo);
-    document.getElementById('btnRedo').addEventListener('click', redo);
-    document.getElementById('btnGroup').addEventListener('click', groupSelected);
-    document.getElementById('btnUngroup').addEventListener('click', ungroupSelected);
-    document.getElementById('chkSmartGuides').addEventListener('change', (e) => state.smartGuides = e.target.checked);
-
-    document.getElementById('btnZoomIn').addEventListener('click', () => { state.zoom = Math.min(8, state.zoom * 1.25); updateTransform(); });
-    document.getElementById('btnZoomOut').addEventListener('click', () => { state.zoom = Math.max(0.1, state.zoom * 0.8); updateTransform(); });
-    document.getElementById('btnZoomFit').addEventListener('click', centerArtboard);
-
-    document.getElementById('btnExportSvg').addEventListener('click', exportSvg);
-    document.getElementById('btnExportPng').addEventListener('click', exportPng);
-
-    // Shortcuts modal
-    const modal = document.getElementById('shortcutsModal');
-    document.getElementById('btnShortcuts').addEventListener('click', () => modal.classList.add('open'));
-    document.getElementById('btnCloseShortcuts').addEventListener('click', () => modal.classList.remove('open'));
-    modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
-  }
-
-  init();
-})();
-</script>
+  <!-- 依序載入主控核心與獨立功能模組 (保證無跨網域問題) -->
+  <script src="js/core.js"></script>
+  <script src="js/artboard.js"></script>
+  <script src="js/tools.js"></script>
+  <script src="js/gradient.js"></script>
+  <script src="js/align.js"></script>
+  <script src="js/typography.js"></script>
+  <script src="js/trace.js"></script>
+  <script src="js/shortcuts.js"></script>
+  <script src="js/io.js"></script>
 </body>
 </html>

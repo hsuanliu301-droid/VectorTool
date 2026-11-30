@@ -3,25 +3,50 @@ window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {}, // { fontName: ArrayBuffer } 供 opentype.js 轉外框使用
   localFontObjects: {},  // { fontKey: FontData } 暫存本機字體控制代碼以按需載入 Blob
+  previewOriginalFont: null,
 
-  // Google Fonts 免費商用中英文字型對照表
-  googleFontMap: {
-    "'Noto Sans TC', sans-serif": 'Noto+Sans+TC:wght@400;700',
-    "'Noto Serif TC', serif": 'Noto+Serif+TC:wght@400;700',
-    "'LXGW WenKai TC', cursive": 'LXGW+WenKai+TC',
-    "'Chocolate Classical Sans', sans-serif": 'Chocolate+Classical+Sans',
-    "'Cactus Classical Serif', serif": 'Cactus+Classical+Serif',
-    "'Zen Maru Gothic', sans-serif": 'Zen+Maru+Gothic:wght@400;700',
-    "'Dela Gothic One', sans-serif": 'Dela+Gothic+One',
-    "'Potta One', cursive": 'Potta+One',
-    "'Montserrat', sans-serif": 'Montserrat:wght@400;700',
-    "'Playfair Display', serif": 'Playfair+Display:wght@400;700',
-    "'Bebas Neue', sans-serif": 'Bebas+Neue'
-  },
+  // IndexedDB 永久字體庫設定
+  FONT_DB_NAME: 'VectorStudioFontsDB',
+  FONT_STORE_NAME: 'custom_fonts',
 
-  init(vs) {
+  // 內建繁體中文免費商用字庫（書法毛筆 / 手寫楷體 / 黑體明體 / 英數設計）
+  builtInFontCatalog: [
+    // --- 書法與手寫類 (繁中適用) ---
+    { group: '書法毛筆與手寫類 (免費商用)', label: '霞鶩文楷繁體 (手寫楷書)', value: "'LXGW WenKai TC', cursive", slug: 'LXGW+WenKai+TC' },
+    { group: '書法毛筆與手寫類 (免費商用)', label: 'Klee One 日系手寫楷體 (硬筆手寫)', value: "'Klee One', cursive", slug: 'Klee+One:wght@400;600' },
+    { group: '書法毛筆與手寫類 (免費商用)', label: 'Yuji Syuku 佑字肅 (傳統毛筆書法)', value: "'Yuji Syuku', serif", slug: 'Yuji+Syuku' },
+    { group: '書法毛筆與手寫類 (免費商用)', label: 'Yuji Mai 佑字舞 (行草飛白書法)', value: "'Yuji Mai', serif", slug: 'Yuji+Mai' },
+    { group: '書法毛筆與手寫類 (免費商用)', label: 'Yuji Boku 佑字墨 (豪邁濃墨書法)', value: "'Yuji Boku', serif", slug: 'Yuji+Boku' },
+    { group: '書法毛筆與手寫類 (免費商用)', label: 'Shippori Mincho 築紫明朝 (古籍雕版體)', value: "'Shippori Mincho', serif", slug: 'Shippori+Mincho:wght@400;700' },
+    { group: '書法毛筆與手寫類 (免費商用)', label: 'Kaisei Tokumin 解星特明 (筆鋒明朝體)', value: "'Kaisei Tokumin', serif", slug: 'Kaisei+Tokumin:wght@400;700' },
+    { group: '書法毛筆與手寫類 (免費商用)', label: 'Potta One (趣味粗筆 POP 手繪體)', value: "'Potta One', cursive", slug: 'Potta+One' },
+    { group: '書法毛筆與手寫類 (免費商用)', label: 'Hachi Maru Pop (可愛圓潤手寫體)', value: "'Hachi Maru Pop', cursive", slug: 'Hachi+Maru+Pop' },
+
+    // --- 經典繁中黑體 / 明體 / 圓體 ---
+    { group: '繁體中文黑體 / 明體 / 圓體 (免費商用)', label: '思源黑體 (Noto Sans TC)', value: "'Noto Sans TC', sans-serif", slug: 'Noto+Sans+TC:wght@400;700' },
+    { group: '繁體中文黑體 / 明體 / 圓體 (免費商用)', label: '思源宋體 (Noto Serif TC)', value: "'Noto Serif TC', serif", slug: 'Noto+Serif+TC:wght@400;700' },
+    { group: '繁體中文黑體 / 明體 / 圓體 (免費商用)', label: '朱古力黑體 (Chocolate Classical Sans)', value: "'Chocolate Classical Sans', sans-serif", slug: 'Chocolate+Classical+Sans' },
+    { group: '繁體中文黑體 / 明體 / 圓體 (免費商用)', label: '仙人掌明體 (Cactus Classical Serif)', value: "'Cactus Classical Serif', serif", slug: 'Cactus+Classical+Serif' },
+    { group: '繁體中文黑體 / 明體 / 圓體 (免費商用)', label: 'Zen 圓體 (Zen Maru Gothic)', value: "'Zen Maru Gothic', sans-serif", slug: 'Zen+Maru+Gothic:wght@400;700' },
+    { group: '繁體中文黑體 / 明體 / 圓體 (免費商用)', label: 'Dela 超粗黑體 (海報標題大字)', value: "'Dela Gothic One', sans-serif", slug: 'Dela+Gothic+One' },
+
+    // --- 系統內建繁中字體 ---
+    { group: '系統內建中文字體', label: '標楷體 (DFKai-SB)', value: "'DFKai-SB', 'BiauKai', serif", slug: null },
+    { group: '系統內建中文字體', label: '微軟正黑體 (Microsoft JhengHei)', value: "'Microsoft JhengHei', sans-serif", slug: null },
+    { group: '系統內建中文字體', label: '新細明體 (PMingLiU)', value: "'PMingLiU', serif", slug: null },
+
+    // --- 英數設計字體 ---
+    { group: '英數設計字型 (免費商用)', label: 'Montserrat (現代幾何無襯線)', value: "'Montserrat', sans-serif", slug: 'Montserrat:wght@400;700' },
+    { group: '英數設計字型 (免費商用)', label: 'Playfair Display (精品雜誌襯線)', value: "'Playfair Display', serif", slug: 'Playfair+Display:wght@400;700' },
+    { group: '英數設計字型 (免費商用)', label: 'Bebas Neue (海報窄高大標題)', value: "'Bebas Neue', sans-serif", slug: 'Bebas+Neue' }
+  ],
+
+  dynamicFontItems: [], // 存放「自訂匯入 (IndexedDB)」與「讀取本機字體」的項目
+
+  async init(vs) {
     this.vs = vs;
-    this.ensureGoogleFont("'Noto Sans TC', sans-serif");
+    this.renderFontDropdown();
+    this.ensureFontReady("'Noto Sans TC', sans-serif");
     this.bindEvents();
 
     if (document.fonts && document.fonts.addEventListener) {
@@ -29,12 +54,215 @@ window.VS.modules.typography = {
         if (this.vs) this.vs.renderArtwork();
       });
     }
+
+    // 啟動時自動從 IndexedDB 還原永久保存的自訂匯入字型
+    await this.restoreSavedCustomFonts();
+  },
+
+  // ===== IndexedDB 永久字體庫操作 =====
+  openFontDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error('瀏覽器不支援 IndexedDB'));
+        return;
+      }
+      const req = indexedDB.open(this.FONT_DB_NAME, 1);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(this.FONT_STORE_NAME)) {
+          db.createObjectStore(this.FONT_STORE_NAME, { keyPath: 'name' });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  },
+
+  async saveCustomFontToDB(fontName, buffer) {
+    try {
+      const db = await this.openFontDB();
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(this.FONT_STORE_NAME, 'readwrite');
+        tx.objectStore(this.FONT_STORE_NAME).put({
+          name: fontName,
+          buffer: buffer,
+          savedAt: Date.now()
+        });
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (err) {
+      console.warn('字型寫入 IndexedDB 失敗:', err);
+    }
+  },
+
+  async deleteCustomFontFromDB(fontName) {
+    try {
+      const db = await this.openFontDB();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(this.FONT_STORE_NAME, 'readwrite');
+        tx.objectStore(this.FONT_STORE_NAME).delete(fontName);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (err) {
+      console.warn('從 IndexedDB 刪除字型失敗:', err);
+    }
+
+    delete this.customFontBuffers[fontName];
+    this.dynamicFontItems = this.dynamicFontItems.filter(
+      item => !(item.isCustom && item.fontName === fontName)
+    );
+    this.renderFontDropdown();
+  },
+
+  async restoreSavedCustomFonts() {
+    try {
+      const db = await this.openFontDB();
+      const records = await new Promise((resolve, reject) => {
+        const tx = db.transaction(this.FONT_STORE_NAME, 'readonly');
+        const req = tx.objectStore(this.FONT_STORE_NAME).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+
+      if (records.length === 0) return;
+
+      // 依儲存時間新到舊排序
+      records.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+
+      const restoredItems = [];
+      for (const rec of records) {
+        try {
+          const fontFace = new FontFace(rec.name, rec.buffer);
+          await fontFace.load();
+          document.fonts.add(fontFace);
+          this.customFontBuffers[rec.name] = rec.buffer;
+
+          restoredItems.push({
+            group: '自訂匯入字體庫 (已永久保存)',
+            label: `${rec.name} (自訂)`,
+            value: `"${rec.name}", sans-serif`,
+            slug: null,
+            isCustom: true,
+            fontName: rec.name
+          });
+        } catch (fontErr) {
+          console.warn(`還原自訂字型「${rec.name}」失敗:`, fontErr);
+        }
+      }
+
+      if (restoredItems.length > 0) {
+        const nonCustom = this.dynamicFontItems.filter(i => !i.isCustom);
+        this.dynamicFontItems = [...restoredItems, ...nonCustom];
+        this.renderFontDropdown();
+
+        // 若畫布草稿中有使用到剛還原的自訂字型，觸發一次重繪與 UI 名稱同步
+        if (this.vs) {
+          this.vs.renderArtwork();
+          const first = this.vs.state.shapes.find(item => this.vs.state.selectedIds.includes(item.id));
+          if (first) this.syncUI(first);
+        }
+      }
+    } catch (err) {
+      console.warn('讀取 IndexedDB 字體庫失敗:', err);
+    }
+  },
+
+  // ===== 渲染自訂字體下拉選單（支援滑鼠懸停即時預覽 + 自訂字體刪除） =====
+  renderFontDropdown() {
+    const listEl = document.getElementById('fontDropdownList');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+
+    // 讓「自訂匯入字體庫」優先排在最上方方便選用
+    const customItems = this.dynamicFontItems.filter(i => i.isCustom);
+    const localItems = this.dynamicFontItems.filter(i => !i.isCustom);
+    const allItems = [...customItems, ...this.builtInFontCatalog, ...localItems];
+    let currentGroup = '';
+
+    allItems.forEach(item => {
+      if (item.group !== currentGroup) {
+        currentGroup = item.group;
+        const header = document.createElement('div');
+        header.textContent = currentGroup;
+        header.style.cssText = 'padding:5px 8px;font-size:10px;color:#888;background:#161616;border-top:1px solid #2e2e2e;border-bottom:1px solid #2e2e2e;position:sticky;top:0;z-index:2;';
+        listEl.appendChild(header);
+      }
+
+      const row = document.createElement('div');
+      row.className = 'font-option-row';
+      row.dataset.value = item.value;
+      row.dataset.label = item.label;
+      row.style.cssText = `padding:6px 10px;font-size:13px;color:#eee;cursor:pointer;font-family:${item.value};display:flex;align-items:center;justify-content:space-between;gap:6px;`;
+
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = item.label;
+      labelSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
+      row.appendChild(labelSpan);
+
+      // 若為永久保存的自訂匯入字體，加上刪除按鈕
+      if (item.isCustom && item.fontName) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.textContent = '✕';
+        delBtn.title = `從永久字體庫移除「${item.fontName}」`;
+        delBtn.style.cssText = 'background:transparent;border:none;color:#ff6b6b;font-size:11px;cursor:pointer;padding:2px 4px;border-radius:3px;flex-shrink:0;';
+        delBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (confirm(`確定要從永久字體庫刪除「${item.fontName}」嗎？`)) {
+            await this.deleteCustomFontFromDB(item.fontName);
+          }
+        });
+        row.appendChild(delBtn);
+      }
+
+      // 滑鼠滑過時：自動預載該字體並即時預覽在畫布上
+      row.addEventListener('mouseenter', async () => {
+        listEl.querySelectorAll('.font-option-row').forEach(r => r.style.backgroundColor = 'transparent');
+        row.style.backgroundColor = '#2680eb';
+
+        const val = item.value;
+        this.applyPreviewFontToSelection(val);
+        await this.ensureFontReady(val);
+      });
+
+      // 點擊時：正式套用並關閉下拉選單
+      row.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const val = item.value;
+        this.previewOriginalFont = null;
+        document.getElementById('selFontFamily').value = val;
+        document.getElementById('lblCurrentFont').textContent = item.label;
+        document.getElementById('lblCurrentFont').style.fontFamily = val;
+        listEl.style.display = 'none';
+
+        this.applyPreviewFontToSelection(val);
+        await this.ensureFontReady(val);
+        this.vs.pushHistory();
+      });
+
+      listEl.appendChild(row);
+    });
+  },
+
+  applyPreviewFontToSelection(fontVal) {
+    const s = this.vs.state;
+    let changed = false;
+    s.selectedIds.forEach(id => {
+      const obj = s.shapes.find(item => item.id === id);
+      if (obj && obj.type === 'text') {
+        obj.fontFamily = fontVal;
+        changed = true;
+      }
+    });
+    if (changed) this.vs.renderArtwork();
   },
 
   async ensureFontReady(fontCssValue) {
-    // 1. 檢查是否為 Google 雲端字體
-    const slug = this.googleFontMap[fontCssValue];
     const primaryFont = fontCssValue.split(',')[0].replace(/['"]/g, '').trim();
+    const matched = this.builtInFontCatalog.find(f => f.value === fontCssValue);
+    const slug = matched ? matched.slug : null;
 
     if (slug) {
       if (!this.loadedGoogleFonts.has(slug)) {
@@ -58,7 +286,7 @@ window.VS.modules.typography = {
       return;
     }
 
-    // 2. 檢查是否為已讀取的電腦本機字體 (透過 Blob 註冊真實 FontFace)
+    // 電腦本機字體透過 Blob 註冊真實 FontFace
     const localFontData = this.localFontObjects[primaryFont];
     if (localFontData && !this.customFontBuffers[primaryFont]) {
       try {
@@ -70,7 +298,7 @@ window.VS.modules.typography = {
         this.customFontBuffers[primaryFont] = buffer;
         if (this.vs) this.vs.renderArtwork();
       } catch (err) {
-        console.warn('本機字體 Blob 載入失敗，改用系統名稱匹配:', err);
+        console.warn('本機字體 Blob 載入失敗:', err);
       }
     }
   },
@@ -231,7 +459,7 @@ window.VS.modules.typography = {
     this.vs.renderAll();
   },
 
-  // 讀取電腦本地已安裝字體並儲存 FontData 供即時註冊與轉外框
+  // 讀取電腦本地已安裝字體
   async loadLocalSystemFonts() {
     if (!('queryLocalFonts' in window)) {
       alert('您目前的瀏覽器不支援直接讀取本機系統字體清單（建議使用最新版 Chrome 或 Edge），或請直接點擊右側「+ 匯入字型檔」載入電腦裡的 .ttf / .otf 檔案！');
@@ -239,10 +467,9 @@ window.VS.modules.typography = {
     }
     try {
       const fonts = await window.queryLocalFonts();
-      const optGroup = document.getElementById('optGroupLocalFonts');
-      optGroup.innerHTML = '';
       this.localFontObjects = {};
       const seen = new Set();
+      const newItems = [];
 
       fonts.forEach(f => {
         const displayName = f.fullName || f.family;
@@ -251,18 +478,25 @@ window.VS.modules.typography = {
         seen.add(uniqueKey);
 
         this.localFontObjects[uniqueKey] = f;
-        const opt = document.createElement('option');
-        opt.value = `"${uniqueKey}", "${f.family}", sans-serif`;
-        opt.textContent = `${displayName} (本機)`;
-        optGroup.appendChild(opt);
+        newItems.push({
+          group: '電腦本地已安裝字體',
+          label: `${displayName} (本機)`,
+          value: `"${uniqueKey}", "${f.family}", sans-serif`,
+          slug: null,
+          isCustom: false
+        });
       });
-      alert(`已成功讀取 ${seen.size} 款電腦本機字體！選取後將自動載入真實字型外觀。`);
+
+      const customOnly = this.dynamicFontItems.filter(i => i.isCustom);
+      this.dynamicFontItems = [...customOnly, ...newItems];
+      this.renderFontDropdown();
+      alert(`已成功讀取 ${seen.size} 款電腦本機字體！展開字體選單並將滑鼠移過去即可即時預覽。`);
     } catch (err) {
       alert('讀取本機字體需要您的授權允許，請在瀏覽器上方彈出提示時點擊「允許」。');
     }
   },
 
-  // 匯入自訂字型檔 (.ttf / .otf / .woff)
+  // 匯入自訂字型檔 (.ttf / .otf / .woff) 並寫入 IndexedDB 永久保存
   importCustomFontFile(file) {
     const reader = new FileReader();
     reader.onload = async (ev) => {
@@ -274,16 +508,30 @@ window.VS.modules.typography = {
         document.fonts.add(fontFace);
         this.customFontBuffers[fontName] = buffer;
 
-        const group = document.getElementById('optGroupCustomFonts');
-        const opt = document.createElement('option');
-        opt.value = `"${fontName}", sans-serif`;
-        opt.textContent = `${fontName} (自訂匯入)`;
-        group.appendChild(opt);
+        // 寫入 IndexedDB 永久保存
+        await this.saveCustomFontToDB(fontName, buffer);
 
-        const sel = document.getElementById('selFontFamily');
-        sel.value = opt.value;
-        sel.dispatchEvent(new Event('change'));
-        alert(`已將「${fontName}」加入字體資料庫，並支援直接轉為向量外框！`);
+        const val = `"${fontName}", sans-serif`;
+        // 若已存在同名自訂字型則先移除舊項目再置頂
+        this.dynamicFontItems = this.dynamicFontItems.filter(
+          i => !(i.isCustom && i.fontName === fontName)
+        );
+        this.dynamicFontItems.unshift({
+          group: '自訂匯入字體庫 (已永久保存)',
+          label: `${fontName} (自訂)`,
+          value: val,
+          slug: null,
+          isCustom: true,
+          fontName: fontName
+        });
+        this.renderFontDropdown();
+
+        document.getElementById('selFontFamily').value = val;
+        document.getElementById('lblCurrentFont').textContent = `${fontName} (自訂)`;
+        document.getElementById('lblCurrentFont').style.fontFamily = val;
+        this.applyPreviewFontToSelection(val);
+        this.vs.pushHistory();
+        alert(`已將「${fontName}」永久存入字體資料庫！之後重新整理網頁也會自動保留。`);
       } catch (err) {
         alert('字型檔解析失敗，請確認檔案為有效的 .ttf / .otf / .woff 格式。');
       }
@@ -294,7 +542,17 @@ window.VS.modules.typography = {
   syncUI(firstShape) {
     if (!firstShape || firstShape.type !== 'text') return;
     document.getElementById('inpTextContent').value = firstShape.text || '';
-    document.getElementById('selFontFamily').value = firstShape.fontFamily || "'Noto Sans TC', sans-serif";
+    const fontVal = firstShape.fontFamily || "'Noto Sans TC', sans-serif";
+    document.getElementById('selFontFamily').value = fontVal;
+
+    const allItems = [...this.builtInFontCatalog, ...this.dynamicFontItems];
+    const found = allItems.find(i => i.value === fontVal);
+    const lbl = document.getElementById('lblCurrentFont');
+    if (lbl) {
+      lbl.textContent = found ? found.label : fontVal.split(',')[0].replace(/['"]/g, '');
+      lbl.style.fontFamily = fontVal;
+    }
+
     document.getElementById('inpFontSize').value = firstShape.fontSize || 32;
     document.getElementById('selFontWeight').value = firstShape.fontWeight || '400';
     document.getElementById('inpLetterSpacing').value = firstShape.letterSpacing || 0;
@@ -316,15 +574,30 @@ window.VS.modules.typography = {
       if (changed) { this.vs.renderAll(); }
     };
 
+    const btnPicker = document.getElementById('btnFontPicker');
+    const listEl = document.getElementById('fontDropdownList');
+    if (btnPicker && listEl) {
+      btnPicker.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = listEl.style.display === 'block';
+        if (isOpen) {
+          this.closeFontDropdown(true);
+        } else {
+          const first = this.vs.state.shapes.find(item => this.vs.state.selectedIds.includes(item.id) && item.type === 'text');
+          this.previewOriginalFont = first ? first.fontFamily : document.getElementById('selFontFamily').value;
+          listEl.style.display = 'block';
+        }
+      });
+
+      window.addEventListener('click', (e) => {
+        if (listEl.style.display === 'block' && !listEl.contains(e.target) && e.target !== btnPicker) {
+          this.closeFontDropdown(true);
+        }
+      });
+    }
+
     document.getElementById('inpTextContent').addEventListener('input', (e) => {
       updateSelectedText(obj => { obj.text = e.target.value; obj.name = `文字: ${e.target.value.slice(0, 10)}`; });
-    });
-
-    document.getElementById('selFontFamily').addEventListener('change', async (e) => {
-      const val = e.target.value;
-      updateSelectedText(obj => { obj.fontFamily = val; });
-      await this.ensureFontReady(val);
-      this.vs.pushHistory();
     });
 
     document.getElementById('inpFontSize').addEventListener('change', (e) => {
@@ -383,5 +656,14 @@ window.VS.modules.typography = {
       if (e.target.files[0]) this.importCustomFontFile(e.target.files[0]);
       e.target.value = '';
     });
+  },
+
+  closeFontDropdown(revertPreview = false) {
+    const listEl = document.getElementById('fontDropdownList');
+    if (listEl) listEl.style.display = 'none';
+    if (revertPreview && this.previewOriginalFont) {
+      this.applyPreviewFontToSelection(this.previewOriginalFont);
+      this.previewOriginalFont = null;
+    }
   }
 };

@@ -46,7 +46,6 @@ window.VS.modules.typography = {
 
   init(vs) {
     this.vs = vs;
-    // 先綁定所有按鈕與選單事件，確保 UI 100% 可點擊，不被非同步資料庫讀取阻塞
     this.renderFontDropdown();
     this.bindEvents();
     this.ensureFontReady("'Noto Sans TC', sans-serif");
@@ -57,7 +56,6 @@ window.VS.modules.typography = {
       });
     }
 
-    // 背景非同步還原 IndexedDB 永久字體庫
     this.restoreSavedCustomFonts().catch(err => console.warn('還原字體庫略過:', err));
   },
 
@@ -80,13 +78,14 @@ window.VS.modules.typography = {
     });
   },
 
-  async saveCustomFontToDB(fontName, buffer) {
+  async saveCustomFontToDB(fontName, buffer, safeFamily) {
     try {
       const db = await this.openFontDB();
       return await new Promise((resolve, reject) => {
         const tx = db.transaction(this.FONT_STORE_NAME, 'readwrite');
         tx.objectStore(this.FONT_STORE_NAME).put({
           name: fontName,
+          safeFamily: safeFamily,
           buffer: buffer,
           savedAt: Date.now()
         });
@@ -111,7 +110,10 @@ window.VS.modules.typography = {
       console.warn('從 IndexedDB 刪除字型失敗:', err);
     }
 
+    const target = this.dynamicFontItems.find(i => i.isCustom && i.fontName === fontName);
+    if (target && target.safeFamily) delete this.customFontBuffers[target.safeFamily];
     delete this.customFontBuffers[fontName];
+
     this.dynamicFontItems = this.dynamicFontItems.filter(
       item => !(item.isCustom && item.fontName === fontName)
     );
@@ -132,23 +134,28 @@ window.VS.modules.typography = {
 
     const restoredItems = [];
     for (const rec of records) {
+      const safeFamily = rec.safeFamily || `custom_font_${rec.savedAt || Date.now()}`;
       try {
-        const fontFace = new FontFace(rec.name, rec.buffer);
+        const blobUrl = URL.createObjectURL(new Blob([rec.buffer]));
+        const fontFace = new FontFace(safeFamily, `url(${blobUrl})`);
         await fontFace.load();
         document.fonts.add(fontFace);
-        this.customFontBuffers[rec.name] = rec.buffer;
-
-        restoredItems.push({
-          group: '自訂匯入字體庫 (已永久保存)',
-          label: `${rec.name} (自訂)`,
-          value: `"${rec.name}", sans-serif`,
-          slug: null,
-          isCustom: true,
-          fontName: rec.name
-        });
       } catch (fontErr) {
-        console.warn(`還原自訂字型「${rec.name}」失敗:`, fontErr);
+        console.warn(`自訂字型「${rec.name}」僅啟用向量外框模式:`, fontErr);
       }
+
+      this.customFontBuffers[safeFamily] = rec.buffer;
+      this.customFontBuffers[rec.name] = rec.buffer;
+
+      restoredItems.push({
+        group: '自訂匯入字體庫 (已永久保存)',
+        label: `${rec.name} (自訂)`,
+        value: `"${safeFamily}", sans-serif`,
+        slug: null,
+        isCustom: true,
+        fontName: rec.name,
+        safeFamily: safeFamily
+      });
     }
 
     if (restoredItems.length > 0) {
@@ -186,7 +193,6 @@ window.VS.modules.typography = {
     const localItems = this.dynamicFontItems.filter(i => !i.isCustom);
     const allItems = [...customItems, ...this.builtInFontCatalog, ...localItems];
 
-    // 若 index.html 存在自訂下拉容器，渲染視覺化選單
     if (listEl) {
       listEl.innerHTML = '';
       let currentGroup = '';
@@ -267,7 +273,6 @@ window.VS.modules.typography = {
       }
     }
 
-    // 同時兼容舊版 <select id="selFontFamily">（若使用者尚未更新 index.html）
     const selEl = document.getElementById('selFontFamily');
     if (selEl && selEl.tagName === 'SELECT') {
       const prevVal = selEl.value;
@@ -339,7 +344,8 @@ window.VS.modules.typography = {
       try {
         const blob = await localFontData.blob();
         const buffer = await blob.arrayBuffer();
-        const fontFace = new FontFace(primaryFont, buffer);
+        const blobUrl = URL.createObjectURL(blob);
+        const fontFace = new FontFace(primaryFont, `url(${blobUrl})`);
         await fontFace.load();
         document.fonts.add(fontFace);
         this.customFontBuffers[primaryFont] = buffer;
@@ -544,47 +550,77 @@ window.VS.modules.typography = {
     }
   },
 
-  // 匯入自訂字型檔 (.ttf / .otf / .woff) 並寫入 IndexedDB 永久保存
+  // 匯入自訂字型檔 (.ttf / .otf / .woff) 並雙軌驗證 + 寫入 IndexedDB 永久保存
   importCustomFontFile(file) {
     const reader = new FileReader();
     reader.onload = async (ev) => {
       const buffer = ev.target.result;
       const fontName = file.name.replace(/\.[^/.]+$/, '');
+      const safeFamily = `custom_font_${Date.now()}`;
+      let browserRenderOk = false;
+
+      // 1. 使用 Blob URL + 純英數安全名稱註冊瀏覽器即時渲染字型
       try {
-        const fontFace = new FontFace(fontName, buffer);
+        const blobUrl = URL.createObjectURL(new Blob([buffer]));
+        const fontFace = new FontFace(safeFamily, `url(${blobUrl})`);
         await fontFace.load();
         document.fonts.add(fontFace);
-        this.customFontBuffers[fontName] = buffer;
-
-        // 寫入 IndexedDB 永久保存
-        await this.saveCustomFontToDB(fontName, buffer);
-
-        const val = `"${fontName}", sans-serif`;
-        this.dynamicFontItems = this.dynamicFontItems.filter(
-          i => !(i.isCustom && i.fontName === fontName)
-        );
-        this.dynamicFontItems.unshift({
-          group: '自訂匯入字體庫 (已永久保存)',
-          label: `${fontName} (自訂)`,
-          value: val,
-          slug: null,
-          isCustom: true,
-          fontName: fontName
-        });
-        this.renderFontDropdown();
-
-        const selEl = document.getElementById('selFontFamily');
-        const lblEl = document.getElementById('lblCurrentFont');
-        if (selEl) selEl.value = val;
-        if (lblEl) {
-          lblEl.textContent = `${fontName} (自訂)`;
-          lblEl.style.fontFamily = val;
-        }
-        this.applyPreviewFontToSelection(val);
-        this.vs.pushHistory();
-        alert(`已將「${fontName}」永久存入字體資料庫！之後重新整理網頁也會自動保留。`);
+        browserRenderOk = true;
       } catch (err) {
+        console.warn('瀏覽器原生 FontFace 略過，改用 opentype.js 驗證:', err);
+      }
+
+      // 2. 用 opentype.js 驗證字型輪廓是否有效
+      let opentypeOk = false;
+      if (window.opentype) {
+        try {
+          const parsed = opentype.parse(buffer);
+          if (parsed && parsed.glyphs && parsed.glyphs.length > 0) opentypeOk = true;
+        } catch (otErr) {
+          console.warn('opentype.js 解析失敗:', otErr);
+        }
+      }
+
+      if (!browserRenderOk && !opentypeOk) {
         alert('字型檔解析失敗，請確認檔案為有效的 .ttf / .otf / .woff 格式。');
+        return;
+      }
+
+      this.customFontBuffers[safeFamily] = buffer;
+      this.customFontBuffers[fontName] = buffer;
+
+      // 寫入 IndexedDB 永久保存
+      await this.saveCustomFontToDB(fontName, buffer, safeFamily);
+
+      const val = `"${safeFamily}", sans-serif`;
+      this.dynamicFontItems = this.dynamicFontItems.filter(
+        i => !(i.isCustom && i.fontName === fontName)
+      );
+      this.dynamicFontItems.unshift({
+        group: '自訂匯入字體庫 (已永久保存)',
+        label: `${fontName} (自訂)`,
+        value: val,
+        slug: null,
+        isCustom: true,
+        fontName: fontName,
+        safeFamily: safeFamily
+      });
+      this.renderFontDropdown();
+
+      const selEl = document.getElementById('selFontFamily');
+      const lblEl = document.getElementById('lblCurrentFont');
+      if (selEl) selEl.value = val;
+      if (lblEl) {
+        lblEl.textContent = `${fontName} (自訂)`;
+        lblEl.style.fontFamily = val;
+      }
+      this.applyPreviewFontToSelection(val);
+      this.vs.pushHistory();
+
+      if (browserRenderOk) {
+        alert(`已將「${fontName}」永久存入字體資料庫！之後重新整理網頁也會自動保留。`);
+      } else {
+        alert(`已匯入「${fontName}」！因字型檔表頭格式特殊，畫布即時預覽可能顯示預設字體，但選取文字後按「Ctrl + Shift + O (建立外框)」即可轉出完整書法筆畫！`);
       }
     };
     reader.readAsArrayBuffer(file);
@@ -655,7 +691,6 @@ window.VS.modules.typography = {
       });
     }
 
-    // 兼容舊版原生 select 的 change 事件
     const selEl = document.getElementById('selFontFamily');
     if (selEl && selEl.tagName === 'SELECT') {
       selEl.addEventListener('change', async (e) => {

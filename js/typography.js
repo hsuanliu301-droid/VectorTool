@@ -3,18 +3,18 @@ window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {}, // { fontName: ArrayBuffer } 供 opentype.js 轉外框使用
 
-  // Google Fonts 免費商用中英文字型對照表
+  // Google Fonts 免費商用中英文字型對照表 (修正 CSS2 API 相容參數)
   googleFontMap: {
-    "'Noto Sans TC', sans-serif": 'Noto+Sans+TC:wght@300;400;700;900',
-    "'Noto Serif TC', serif": 'Noto+Serif+TC:wght@400;700;900',
-    "'LXGW WenKai TC', cursive": 'LXGW+WenKai+TC:wght@400;700',
+    "'Noto Sans TC', sans-serif": 'Noto+Sans+TC:wght@400;700',
+    "'Noto Serif TC', serif": 'Noto+Serif+TC:wght@400;700',
+    "'LXGW WenKai TC', cursive": 'LXGW+WenKai+TC',
     "'Chocolate Classical Sans', sans-serif": 'Chocolate+Classical+Sans',
     "'Cactus Classical Serif', serif": 'Cactus+Classical+Serif',
-    "'Zen Maru Gothic', sans-serif": 'Zen+Maru+Gothic:wght@400;700;900',
+    "'Zen Maru Gothic', sans-serif": 'Zen+Maru+Gothic:wght@400;700',
     "'Dela Gothic One', sans-serif": 'Dela+Gothic+One',
     "'Potta One', cursive": 'Potta+One',
-    "'Montserrat', sans-serif": 'Montserrat:wght@400;700;900',
-    "'Playfair Display', serif": 'Playfair+Display:wght@400;700;900',
+    "'Montserrat', sans-serif": 'Montserrat:wght@400;700',
+    "'Playfair Display', serif": 'Playfair+Display:wght@400;700',
     "'Bebas Neue', sans-serif": 'Bebas+Neue'
   },
 
@@ -22,16 +22,41 @@ window.VS.modules.typography = {
     this.vs = vs;
     this.ensureGoogleFont("'Noto Sans TC', sans-serif");
     this.bindEvents();
+
+    // 當雲端或系統字型載入完成時，自動重繪 SVG 畫布
+    if (document.fonts && document.fonts.addEventListener) {
+      document.fonts.addEventListener('loadingdone', () => {
+        if (this.vs) this.vs.renderArtwork();
+      });
+    }
   },
 
   ensureGoogleFont(fontCssValue) {
     const slug = this.googleFontMap[fontCssValue];
-    if (!slug || this.loadedGoogleFonts.has(slug)) return;
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = `https://fonts.googleapis.com/css2?family=${slug}&display=swap`;
-    document.head.appendChild(link);
-    this.loadedGoogleFonts.add(slug);
+    if (!slug) return;
+
+    // 取得純字型名稱以主動觸發瀏覽器下載字型檔
+    const primaryFont = fontCssValue.split(',')[0].replace(/['"]/g, '').trim();
+
+    if (!this.loadedGoogleFonts.has(slug)) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = `https://fonts.googleapis.com/css2?family=${slug}&display=swap`;
+      link.onload = () => {
+        // 強制瀏覽器開始下載該字型的字元子集，並在下載完成後重繪 SVG
+        if (document.fonts && document.fonts.load) {
+          document.fonts.load(`32px "${primaryFont}"`).then(() => {
+            if (this.vs) this.vs.renderArtwork();
+          }).catch(() => {});
+        }
+      };
+      document.head.appendChild(link);
+      this.loadedGoogleFonts.add(slug);
+    } else if (document.fonts && document.fonts.load) {
+      document.fonts.load(`32px "${primaryFont}"`).then(() => {
+        if (this.vs) this.vs.renderArtwork();
+      }).catch(() => {});
+    }
   },
 
   createTextAt(pt, hitPathId = null) {
@@ -139,7 +164,6 @@ window.VS.modules.typography = {
         let bbox = { x1: tObj.x, y1: tObj.y, x2: tObj.x + fontSize, y2: tObj.y + fontSize };
 
         if (tObj.writingMode === 'vertical-rl') {
-          // 直排模式：由上而下逐字計算貝茲外框路徑並合併
           const combinedPath = new opentype.Path();
           let currY = tObj.y + fontSize * 0.85;
           for (const char of Array.from(textStr)) {
@@ -152,7 +176,6 @@ window.VS.modules.typography = {
           svgPathD = combinedPath.toPathData(2);
           bbox = combinedPath.getBoundingBox();
         } else {
-          // 橫排模式
           const otPath = font.getPath(textStr, tObj.x, tObj.y, fontSize, { letterSpacing: ls / fontSize });
           svgPathD = otPath.toPathData(2);
           bbox = otPath.getBoundingBox();
@@ -205,7 +228,7 @@ window.VS.modules.typography = {
         if (seen.has(f.family)) return;
         seen.add(f.family);
         const opt = document.createElement('option');
-        opt.value = `'${f.family}', sans-serif`;
+        opt.value = `"${f.family}", "${f.fullName || f.family}", sans-serif`;
         opt.textContent = `${f.fullName || f.family} (本機)`;
         optGroup.appendChild(opt);
       });
@@ -229,7 +252,7 @@ window.VS.modules.typography = {
 
         const group = document.getElementById('optGroupCustomFonts');
         const opt = document.createElement('option');
-        opt.value = `'${fontName}', sans-serif`;
+        opt.value = `"${fontName}", sans-serif`;
         opt.textContent = `${fontName} (自訂匯入)`;
         group.appendChild(opt);
 
@@ -252,7 +275,6 @@ window.VS.modules.typography = {
     document.getElementById('selFontWeight').value = firstShape.fontWeight || '400';
     document.getElementById('inpLetterSpacing').value = firstShape.letterSpacing || 0;
 
-    // 同步橫排/直排按鈕高亮狀態
     const wm = firstShape.writingMode || 'horizontal-tb';
     document.querySelectorAll('[data-writingmode]').forEach(btn => {
       btn.classList.toggle('active-mini', btn.dataset.writingmode === wm);
@@ -304,7 +326,6 @@ window.VS.modules.typography = {
       });
     });
 
-    // 橫排 / 直排文字切換按鈕
     document.querySelectorAll('[data-writingmode]').forEach(btn => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.writingmode;
@@ -313,7 +334,7 @@ window.VS.modules.typography = {
 
         updateSelectedText(obj => {
           obj.writingMode = mode;
-          if (mode === 'vertical-rl') obj.pathRefId = null; // 切換為直排時解除路徑文字綁定
+          if (mode === 'vertical-rl') obj.pathRefId = null;
         });
         this.vs.pushHistory();
       });

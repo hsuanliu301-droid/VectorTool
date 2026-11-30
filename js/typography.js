@@ -2,8 +2,9 @@
 window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {}, // { fontName: ArrayBuffer } 供 opentype.js 轉外框使用
+  localFontObjects: {},  // { fontKey: FontData } 暫存本機字體控制代碼以按需載入 Blob
 
-  // Google Fonts 免費商用中英文字型對照表 (修正 CSS2 API 相容參數)
+  // Google Fonts 免費商用中英文字型對照表
   googleFontMap: {
     "'Noto Sans TC', sans-serif": 'Noto+Sans+TC:wght@400;700',
     "'Noto Serif TC', serif": 'Noto+Serif+TC:wght@400;700',
@@ -23,7 +24,6 @@ window.VS.modules.typography = {
     this.ensureGoogleFont("'Noto Sans TC', sans-serif");
     this.bindEvents();
 
-    // 當雲端或系統字型載入完成時，自動重繪 SVG 畫布
     if (document.fonts && document.fonts.addEventListener) {
       document.fonts.addEventListener('loadingdone', () => {
         if (this.vs) this.vs.renderArtwork();
@@ -31,32 +31,52 @@ window.VS.modules.typography = {
     }
   },
 
-  ensureGoogleFont(fontCssValue) {
+  async ensureFontReady(fontCssValue) {
+    // 1. 檢查是否為 Google 雲端字體
     const slug = this.googleFontMap[fontCssValue];
-    if (!slug) return;
-
-    // 取得純字型名稱以主動觸發瀏覽器下載字型檔
     const primaryFont = fontCssValue.split(',')[0].replace(/['"]/g, '').trim();
 
-    if (!this.loadedGoogleFonts.has(slug)) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = `https://fonts.googleapis.com/css2?family=${slug}&display=swap`;
-      link.onload = () => {
-        // 強制瀏覽器開始下載該字型的字元子集，並在下載完成後重繪 SVG
-        if (document.fonts && document.fonts.load) {
-          document.fonts.load(`32px "${primaryFont}"`).then(() => {
-            if (this.vs) this.vs.renderArtwork();
-          }).catch(() => {});
-        }
-      };
-      document.head.appendChild(link);
-      this.loadedGoogleFonts.add(slug);
-    } else if (document.fonts && document.fonts.load) {
-      document.fonts.load(`32px "${primaryFont}"`).then(() => {
-        if (this.vs) this.vs.renderArtwork();
-      }).catch(() => {});
+    if (slug) {
+      if (!this.loadedGoogleFonts.has(slug)) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = `https://fonts.googleapis.com/css2?family=${slug}&display=swap`;
+        link.onload = () => {
+          if (document.fonts && document.fonts.load) {
+            document.fonts.load(`32px "${primaryFont}"`).then(() => {
+              if (this.vs) this.vs.renderArtwork();
+            }).catch(() => {});
+          }
+        };
+        document.head.appendChild(link);
+        this.loadedGoogleFonts.add(slug);
+      } else if (document.fonts && document.fonts.load) {
+        document.fonts.load(`32px "${primaryFont}"`).then(() => {
+          if (this.vs) this.vs.renderArtwork();
+        }).catch(() => {});
+      }
+      return;
     }
+
+    // 2. 檢查是否為已讀取的電腦本機字體 (透過 Blob 註冊真實 FontFace)
+    const localFontData = this.localFontObjects[primaryFont];
+    if (localFontData && !this.customFontBuffers[primaryFont]) {
+      try {
+        const blob = await localFontData.blob();
+        const buffer = await blob.arrayBuffer();
+        const fontFace = new FontFace(primaryFont, buffer);
+        await fontFace.load();
+        document.fonts.add(fontFace);
+        this.customFontBuffers[primaryFont] = buffer;
+        if (this.vs) this.vs.renderArtwork();
+      } catch (err) {
+        console.warn('本機字體 Blob 載入失敗，改用系統名稱匹配:', err);
+      }
+    }
+  },
+
+  ensureGoogleFont(fontCssValue) {
+    this.ensureFontReady(fontCssValue);
   },
 
   createTextAt(pt, hitPathId = null) {
@@ -72,9 +92,8 @@ window.VS.modules.typography = {
     if (!txt || !txt.trim()) return;
 
     const fontFam = document.getElementById('selFontFamily').value;
-    this.ensureGoogleFont(fontFam);
+    this.ensureFontReady(fontFam);
 
-    // 讀取目前面板選取的書寫方向（橫排或直排）
     const activeWmBtn = document.querySelector('[data-writingmode].active-mini');
     const writingMode = activeWmBtn ? activeWmBtn.dataset.writingmode : 'horizontal-tb';
 
@@ -105,11 +124,9 @@ window.VS.modules.typography = {
     this.vs.pushHistory();
     this.vs.renderAll();
 
-    // 自動切換至字元/段落面板方便調整
     document.querySelector('[data-tab="typography"]').click();
   },
 
-  // 將選取的文字與路徑配對為「路徑文字」
   bindSelectedTextToPath() {
     const s = this.vs.state;
     const selected = s.shapes.filter(item => s.selectedIds.includes(item.id));
@@ -128,7 +145,7 @@ window.VS.modules.typography = {
     this.vs.renderAll();
   },
 
-  // 文字建立外框 (Ctrl + Shift + O)：支援橫排與直排轉真實貝茲向量路徑
+  // 文字建立外框 (Ctrl + Shift + O)
   async convertTextToOutlines() {
     const s = this.vs.state;
     const textObjs = s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'text');
@@ -143,6 +160,7 @@ window.VS.modules.typography = {
 
     for (const tObj of textObjs) {
       const cleanName = (tObj.fontFamily || '').replace(/['"]/g, '').split(',')[0].trim();
+      await this.ensureFontReady(tObj.fontFamily);
       let fontBuffer = this.customFontBuffers[cleanName];
 
       if (!fontBuffer) {
@@ -213,7 +231,7 @@ window.VS.modules.typography = {
     this.vs.renderAll();
   },
 
-  // 讀取電腦本地已安裝字體
+  // 讀取電腦本地已安裝字體並儲存 FontData 供即時註冊與轉外框
   async loadLocalSystemFonts() {
     if (!('queryLocalFonts' in window)) {
       alert('您目前的瀏覽器不支援直接讀取本機系統字體清單（建議使用最新版 Chrome 或 Edge），或請直接點擊右側「+ 匯入字型檔」載入電腦裡的 .ttf / .otf 檔案！');
@@ -223,16 +241,22 @@ window.VS.modules.typography = {
       const fonts = await window.queryLocalFonts();
       const optGroup = document.getElementById('optGroupLocalFonts');
       optGroup.innerHTML = '';
+      this.localFontObjects = {};
       const seen = new Set();
+
       fonts.forEach(f => {
-        if (seen.has(f.family)) return;
-        seen.add(f.family);
+        const displayName = f.fullName || f.family;
+        const uniqueKey = f.postscriptName || displayName;
+        if (seen.has(uniqueKey)) return;
+        seen.add(uniqueKey);
+
+        this.localFontObjects[uniqueKey] = f;
         const opt = document.createElement('option');
-        opt.value = `"${f.family}", "${f.fullName || f.family}", sans-serif`;
-        opt.textContent = `${f.fullName || f.family} (本機)`;
+        opt.value = `"${uniqueKey}", "${f.family}", sans-serif`;
+        opt.textContent = `${displayName} (本機)`;
         optGroup.appendChild(opt);
       });
-      alert(`已成功讀取 ${seen.size} 款電腦本機字體！`);
+      alert(`已成功讀取 ${seen.size} 款電腦本機字體！選取後將自動載入真實字型外觀。`);
     } catch (err) {
       alert('讀取本機字體需要您的授權允許，請在瀏覽器上方彈出提示時點擊「允許」。');
     }
@@ -296,9 +320,10 @@ window.VS.modules.typography = {
       updateSelectedText(obj => { obj.text = e.target.value; obj.name = `文字: ${e.target.value.slice(0, 10)}`; });
     });
 
-    document.getElementById('selFontFamily').addEventListener('change', (e) => {
-      this.ensureGoogleFont(e.target.value);
-      updateSelectedText(obj => { obj.fontFamily = e.target.value; });
+    document.getElementById('selFontFamily').addEventListener('change', async (e) => {
+      const val = e.target.value;
+      updateSelectedText(obj => { obj.fontFamily = val; });
+      await this.ensureFontReady(val);
       this.vs.pushHistory();
     });
 

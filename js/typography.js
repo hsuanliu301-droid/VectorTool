@@ -4,6 +4,7 @@ window.VS.modules.typography = {
   customFontBuffers: {}, // { fontName: ArrayBuffer } 供 opentype.js 轉外框使用
   localFontObjects: {},  // { fontKey: FontData } 暫存本機字體控制代碼以按需載入 Blob
   previewOriginalFont: null,
+  lastPreviewValue: null,
 
   // IndexedDB 永久字體庫設定
   FONT_DB_NAME: 'VectorStudioFontsDB',
@@ -128,7 +129,6 @@ window.VS.modules.typography = {
 
       if (records.length === 0) return;
 
-      // 依儲存時間新到舊排序
       records.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
 
       const restoredItems = [];
@@ -157,7 +157,6 @@ window.VS.modules.typography = {
         this.dynamicFontItems = [...restoredItems, ...nonCustom];
         this.renderFontDropdown();
 
-        // 若畫布草稿中有使用到剛還原的自訂字型，觸發一次重繪與 UI 名稱同步
         if (this.vs) {
           this.vs.renderArtwork();
           const first = this.vs.state.shapes.find(item => this.vs.state.selectedIds.includes(item.id));
@@ -169,13 +168,27 @@ window.VS.modules.typography = {
     }
   },
 
-  // ===== 渲染自訂字體下拉選單（支援滑鼠懸停即時預覽 + 自訂字體刪除） =====
+  // ===== 觸發單一字體列的即時預覽（供滑鼠移入、移動與滾輪滾動共用） =====
+  async previewFontRow(row) {
+    const listEl = document.getElementById('fontDropdownList');
+    if (!row || !listEl) return;
+    if (this.lastPreviewValue === row.dataset.value) return;
+    this.lastPreviewValue = row.dataset.value;
+
+    listEl.querySelectorAll('.font-option-row').forEach(r => r.style.backgroundColor = 'transparent');
+    row.style.backgroundColor = '#2680eb';
+
+    const val = row.dataset.value;
+    this.applyPreviewFontToSelection(val);
+    await this.ensureFontReady(val);
+  },
+
+  // ===== 渲染自訂字體下拉選單（支援滑鼠懸停、滾輪滾動即時預覽 + 自訂字體刪除） =====
   renderFontDropdown() {
     const listEl = document.getElementById('fontDropdownList');
     if (!listEl) return;
     listEl.innerHTML = '';
 
-    // 讓「自訂匯入字體庫」優先排在最上方方便選用
     const customItems = this.dynamicFontItems.filter(i => i.isCustom);
     const localItems = this.dynamicFontItems.filter(i => !i.isCustom);
     const allItems = [...customItems, ...this.builtInFontCatalog, ...localItems];
@@ -198,10 +211,9 @@ window.VS.modules.typography = {
 
       const labelSpan = document.createElement('span');
       labelSpan.textContent = item.label;
-      labelSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
+      labelSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;pointer-events:none;';
       row.appendChild(labelSpan);
 
-      // 若為永久保存的自訂匯入字體，加上刪除按鈕
       if (item.isCustom && item.fontName) {
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
@@ -217,21 +229,16 @@ window.VS.modules.typography = {
         row.appendChild(delBtn);
       }
 
-      // 滑鼠滑過時：自動預載該字體並即時預覽在畫布上
-      row.addEventListener('mouseenter', async () => {
-        listEl.querySelectorAll('.font-option-row').forEach(r => r.style.backgroundColor = 'transparent');
-        row.style.backgroundColor = '#2680eb';
+      // 滑鼠移入或移動指到該列時立即預覽
+      row.addEventListener('mousemove', () => this.previewFontRow(row));
+      row.addEventListener('mouseenter', () => this.previewFontRow(row));
 
-        const val = item.value;
-        this.applyPreviewFontToSelection(val);
-        await this.ensureFontReady(val);
-      });
-
-      // 點擊時：正式套用並關閉下拉選單
+      // 點擊時正式套用並關閉下拉選單
       row.addEventListener('click', async (e) => {
         e.stopPropagation();
         const val = item.value;
         this.previewOriginalFont = null;
+        this.lastPreviewValue = null;
         document.getElementById('selFontFamily').value = val;
         document.getElementById('lblCurrentFont').textContent = item.label;
         document.getElementById('lblCurrentFont').style.fontFamily = val;
@@ -244,19 +251,39 @@ window.VS.modules.typography = {
 
       listEl.appendChild(row);
     });
+
+    // 滾輪滾動清單時，自動偵測滑鼠游標正下方的選項並即時預覽
+    if (!listEl.dataset.scrollBound) {
+      listEl.dataset.scrollBound = '1';
+      let lastMouseX = 0, lastMouseY = 0;
+      listEl.addEventListener('mousemove', (e) => {
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+      });
+      listEl.addEventListener('scroll', () => {
+        if (!lastMouseX && !lastMouseY) return;
+        const elUnderCursor = document.elementFromPoint(lastMouseX, lastMouseY);
+        const targetRow = elUnderCursor ? elUnderCursor.closest('.font-option-row') : null;
+        if (targetRow) this.previewFontRow(targetRow);
+      });
+    }
   },
 
   applyPreviewFontToSelection(fontVal) {
     const s = this.vs.state;
-    let changed = false;
-    s.selectedIds.forEach(id => {
-      const obj = s.shapes.find(item => item.id === id);
-      if (obj && obj.type === 'text') {
-        obj.fontFamily = fontVal;
-        changed = true;
+    // 若未點選畫布上的文字，自動鎖定畫布上最後一個文字物件方便預覽
+    let targets = s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'text');
+    if (targets.length === 0) {
+      const lastText = [...s.shapes].reverse().find(item => item.type === 'text');
+      if (lastText) {
+        s.selectedIds = [lastText.id];
+        targets = [lastText];
       }
-    });
-    if (changed) this.vs.renderArtwork();
+    }
+    if (targets.length > 0) {
+      targets.forEach(obj => { obj.fontFamily = fontVal; });
+      this.vs.renderArtwork();
+    }
   },
 
   async ensureFontReady(fontCssValue) {
@@ -512,7 +539,6 @@ window.VS.modules.typography = {
         await this.saveCustomFontToDB(fontName, buffer);
 
         const val = `"${fontName}", sans-serif`;
-        // 若已存在同名自訂字型則先移除舊項目再置頂
         this.dynamicFontItems = this.dynamicFontItems.filter(
           i => !(i.isCustom && i.fontName === fontName)
         );
@@ -585,6 +611,7 @@ window.VS.modules.typography = {
         } else {
           const first = this.vs.state.shapes.find(item => this.vs.state.selectedIds.includes(item.id) && item.type === 'text');
           this.previewOriginalFont = first ? first.fontFamily : document.getElementById('selFontFamily').value;
+          this.lastPreviewValue = null;
           listEl.style.display = 'block';
         }
       });
@@ -661,6 +688,7 @@ window.VS.modules.typography = {
   closeFontDropdown(revertPreview = false) {
     const listEl = document.getElementById('fontDropdownList');
     if (listEl) listEl.style.display = 'none';
+    this.lastPreviewValue = null;
     if (revertPreview && this.previewOriginalFont) {
       this.applyPreviewFontToSelection(this.previewOriginalFont);
       this.previewOriginalFont = null;

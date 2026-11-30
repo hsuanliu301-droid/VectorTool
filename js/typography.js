@@ -44,11 +44,12 @@ window.VS.modules.typography = {
 
   dynamicFontItems: [], // 存放「自訂匯入 (IndexedDB)」與「讀取本機字體」的項目
 
-  async init(vs) {
+  init(vs) {
     this.vs = vs;
+    // 先綁定所有按鈕與選單事件，確保 UI 100% 可點擊，不被非同步資料庫讀取阻塞
     this.renderFontDropdown();
-    this.ensureFontReady("'Noto Sans TC', sans-serif");
     this.bindEvents();
+    this.ensureFontReady("'Noto Sans TC', sans-serif");
 
     if (document.fonts && document.fonts.addEventListener) {
       document.fonts.addEventListener('loadingdone', () => {
@@ -56,8 +57,8 @@ window.VS.modules.typography = {
       });
     }
 
-    // 啟動時自動從 IndexedDB 還原永久保存的自訂匯入字型
-    await this.restoreSavedCustomFonts();
+    // 背景非同步還原 IndexedDB 永久字體庫
+    this.restoreSavedCustomFonts().catch(err => console.warn('還原字體庫略過:', err));
   },
 
   // ===== IndexedDB 永久字體庫操作 =====
@@ -118,53 +119,48 @@ window.VS.modules.typography = {
   },
 
   async restoreSavedCustomFonts() {
-    try {
-      const db = await this.openFontDB();
-      const records = await new Promise((resolve, reject) => {
-        const tx = db.transaction(this.FONT_STORE_NAME, 'readonly');
-        const req = tx.objectStore(this.FONT_STORE_NAME).getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-      });
+    const db = await this.openFontDB();
+    const records = await new Promise((resolve, reject) => {
+      const tx = db.transaction(this.FONT_STORE_NAME, 'readonly');
+      const req = tx.objectStore(this.FONT_STORE_NAME).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
 
-      if (records.length === 0) return;
+    if (!records || records.length === 0) return;
+    records.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
 
-      records.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+    const restoredItems = [];
+    for (const rec of records) {
+      try {
+        const fontFace = new FontFace(rec.name, rec.buffer);
+        await fontFace.load();
+        document.fonts.add(fontFace);
+        this.customFontBuffers[rec.name] = rec.buffer;
 
-      const restoredItems = [];
-      for (const rec of records) {
-        try {
-          const fontFace = new FontFace(rec.name, rec.buffer);
-          await fontFace.load();
-          document.fonts.add(fontFace);
-          this.customFontBuffers[rec.name] = rec.buffer;
-
-          restoredItems.push({
-            group: '自訂匯入字體庫 (已永久保存)',
-            label: `${rec.name} (自訂)`,
-            value: `"${rec.name}", sans-serif`,
-            slug: null,
-            isCustom: true,
-            fontName: rec.name
-          });
-        } catch (fontErr) {
-          console.warn(`還原自訂字型「${rec.name}」失敗:`, fontErr);
-        }
+        restoredItems.push({
+          group: '自訂匯入字體庫 (已永久保存)',
+          label: `${rec.name} (自訂)`,
+          value: `"${rec.name}", sans-serif`,
+          slug: null,
+          isCustom: true,
+          fontName: rec.name
+        });
+      } catch (fontErr) {
+        console.warn(`還原自訂字型「${rec.name}」失敗:`, fontErr);
       }
+    }
 
-      if (restoredItems.length > 0) {
-        const nonCustom = this.dynamicFontItems.filter(i => !i.isCustom);
-        this.dynamicFontItems = [...restoredItems, ...nonCustom];
-        this.renderFontDropdown();
+    if (restoredItems.length > 0) {
+      const nonCustom = this.dynamicFontItems.filter(i => !i.isCustom);
+      this.dynamicFontItems = [...restoredItems, ...nonCustom];
+      this.renderFontDropdown();
 
-        if (this.vs) {
-          this.vs.renderArtwork();
-          const first = this.vs.state.shapes.find(item => this.vs.state.selectedIds.includes(item.id));
-          if (first) this.syncUI(first);
-        }
+      if (this.vs) {
+        this.vs.renderArtwork();
+        const first = this.vs.state.shapes.find(item => this.vs.state.selectedIds.includes(item.id));
+        if (first) this.syncUI(first);
       }
-    } catch (err) {
-      console.warn('讀取 IndexedDB 字體庫失敗:', err);
     }
   },
 
@@ -183,95 +179,118 @@ window.VS.modules.typography = {
     await this.ensureFontReady(val);
   },
 
-  // ===== 渲染自訂字體下拉選單（支援滑鼠懸停、滾輪滾動即時預覽 + 自訂字體刪除） =====
+  // ===== 渲染自訂字體下拉選單（支援滑鼠懸停、滾輪滾動即時預覽 + 兼容舊版 select） =====
   renderFontDropdown() {
     const listEl = document.getElementById('fontDropdownList');
-    if (!listEl) return;
-    listEl.innerHTML = '';
-
     const customItems = this.dynamicFontItems.filter(i => i.isCustom);
     const localItems = this.dynamicFontItems.filter(i => !i.isCustom);
     const allItems = [...customItems, ...this.builtInFontCatalog, ...localItems];
-    let currentGroup = '';
 
-    allItems.forEach(item => {
-      if (item.group !== currentGroup) {
-        currentGroup = item.group;
-        const header = document.createElement('div');
-        header.textContent = currentGroup;
-        header.style.cssText = 'padding:5px 8px;font-size:10px;color:#888;background:#161616;border-top:1px solid #2e2e2e;border-bottom:1px solid #2e2e2e;position:sticky;top:0;z-index:2;';
-        listEl.appendChild(header);
-      }
+    // 若 index.html 存在自訂下拉容器，渲染視覺化選單
+    if (listEl) {
+      listEl.innerHTML = '';
+      let currentGroup = '';
 
-      const row = document.createElement('div');
-      row.className = 'font-option-row';
-      row.dataset.value = item.value;
-      row.dataset.label = item.label;
-      row.style.cssText = `padding:6px 10px;font-size:13px;color:#eee;cursor:pointer;font-family:${item.value};display:flex;align-items:center;justify-content:space-between;gap:6px;`;
+      allItems.forEach(item => {
+        if (item.group !== currentGroup) {
+          currentGroup = item.group;
+          const header = document.createElement('div');
+          header.textContent = currentGroup;
+          header.style.cssText = 'padding:5px 8px;font-size:10px;color:#888;background:#161616;border-top:1px solid #2e2e2e;border-bottom:1px solid #2e2e2e;position:sticky;top:0;z-index:2;';
+          listEl.appendChild(header);
+        }
 
-      const labelSpan = document.createElement('span');
-      labelSpan.textContent = item.label;
-      labelSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;pointer-events:none;';
-      row.appendChild(labelSpan);
+        const row = document.createElement('div');
+        row.className = 'font-option-row';
+        row.dataset.value = item.value;
+        row.dataset.label = item.label;
+        row.style.cssText = `padding:6px 10px;font-size:13px;color:#eee;cursor:pointer;font-family:${item.value};display:flex;align-items:center;justify-content:space-between;gap:6px;`;
 
-      if (item.isCustom && item.fontName) {
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.textContent = '✕';
-        delBtn.title = `從永久字體庫移除「${item.fontName}」`;
-        delBtn.style.cssText = 'background:transparent;border:none;color:#ff6b6b;font-size:11px;cursor:pointer;padding:2px 4px;border-radius:3px;flex-shrink:0;';
-        delBtn.addEventListener('click', async (e) => {
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = item.label;
+        labelSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;pointer-events:none;';
+        row.appendChild(labelSpan);
+
+        if (item.isCustom && item.fontName) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.textContent = '✕';
+          delBtn.title = `從永久字體庫移除「${item.fontName}」`;
+          delBtn.style.cssText = 'background:transparent;border:none;color:#ff6b6b;font-size:11px;cursor:pointer;padding:2px 4px;border-radius:3px;flex-shrink:0;';
+          delBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (confirm(`確定要從永久字體庫刪除「${item.fontName}」嗎？`)) {
+              await this.deleteCustomFontFromDB(item.fontName);
+            }
+          });
+          row.appendChild(delBtn);
+        }
+
+        row.addEventListener('mousemove', () => this.previewFontRow(row));
+        row.addEventListener('mouseenter', () => this.previewFontRow(row));
+
+        row.addEventListener('click', async (e) => {
           e.stopPropagation();
-          if (confirm(`確定要從永久字體庫刪除「${item.fontName}」嗎？`)) {
-            await this.deleteCustomFontFromDB(item.fontName);
+          const val = item.value;
+          this.previewOriginalFont = null;
+          this.lastPreviewValue = null;
+          const selEl = document.getElementById('selFontFamily');
+          const lblEl = document.getElementById('lblCurrentFont');
+          if (selEl) selEl.value = val;
+          if (lblEl) {
+            lblEl.textContent = item.label;
+            lblEl.style.fontFamily = val;
           }
+          listEl.style.display = 'none';
+
+          this.applyPreviewFontToSelection(val);
+          await this.ensureFontReady(val);
+          this.vs.pushHistory();
         });
-        row.appendChild(delBtn);
+
+        listEl.appendChild(row);
+      });
+
+      if (!listEl.dataset.scrollBound) {
+        listEl.dataset.scrollBound = '1';
+        let lastMouseX = 0, lastMouseY = 0;
+        listEl.addEventListener('mousemove', (e) => {
+          lastMouseX = e.clientX;
+          lastMouseY = e.clientY;
+        });
+        listEl.addEventListener('scroll', () => {
+          if (!lastMouseX && !lastMouseY) return;
+          const elUnderCursor = document.elementFromPoint(lastMouseX, lastMouseY);
+          const targetRow = elUnderCursor ? elUnderCursor.closest('.font-option-row') : null;
+          if (targetRow) this.previewFontRow(targetRow);
+        });
       }
+    }
 
-      // 滑鼠移入或移動指到該列時立即預覽
-      row.addEventListener('mousemove', () => this.previewFontRow(row));
-      row.addEventListener('mouseenter', () => this.previewFontRow(row));
-
-      // 點擊時正式套用並關閉下拉選單
-      row.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const val = item.value;
-        this.previewOriginalFont = null;
-        this.lastPreviewValue = null;
-        document.getElementById('selFontFamily').value = val;
-        document.getElementById('lblCurrentFont').textContent = item.label;
-        document.getElementById('lblCurrentFont').style.fontFamily = val;
-        listEl.style.display = 'none';
-
-        this.applyPreviewFontToSelection(val);
-        await this.ensureFontReady(val);
-        this.vs.pushHistory();
+    // 同時兼容舊版 <select id="selFontFamily">（若使用者尚未更新 index.html）
+    const selEl = document.getElementById('selFontFamily');
+    if (selEl && selEl.tagName === 'SELECT') {
+      const prevVal = selEl.value;
+      selEl.innerHTML = '';
+      let grpEl = null, grpName = '';
+      allItems.forEach(item => {
+        if (item.group !== grpName) {
+          grpName = item.group;
+          grpEl = document.createElement('optgroup');
+          grpEl.label = grpName;
+          selEl.appendChild(grpEl);
+        }
+        const opt = document.createElement('option');
+        opt.value = item.value;
+        opt.textContent = item.label;
+        (grpEl || selEl).appendChild(opt);
       });
-
-      listEl.appendChild(row);
-    });
-
-    // 滾輪滾動清單時，自動偵測滑鼠游標正下方的選項並即時預覽
-    if (!listEl.dataset.scrollBound) {
-      listEl.dataset.scrollBound = '1';
-      let lastMouseX = 0, lastMouseY = 0;
-      listEl.addEventListener('mousemove', (e) => {
-        lastMouseX = e.clientX;
-        lastMouseY = e.clientY;
-      });
-      listEl.addEventListener('scroll', () => {
-        if (!lastMouseX && !lastMouseY) return;
-        const elUnderCursor = document.elementFromPoint(lastMouseX, lastMouseY);
-        const targetRow = elUnderCursor ? elUnderCursor.closest('.font-option-row') : null;
-        if (targetRow) this.previewFontRow(targetRow);
-      });
+      if (prevVal) selEl.value = prevVal;
     }
   },
 
   applyPreviewFontToSelection(fontVal) {
     const s = this.vs.state;
-    // 若未點選畫布上的文字，自動鎖定畫布上最後一個文字物件方便預覽
     let targets = s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'text');
     if (targets.length === 0) {
       const lastText = [...s.shapes].reverse().find(item => item.type === 'text');
@@ -287,6 +306,7 @@ window.VS.modules.typography = {
   },
 
   async ensureFontReady(fontCssValue) {
+    if (!fontCssValue) return;
     const primaryFont = fontCssValue.split(',')[0].replace(/['"]/g, '').trim();
     const matched = this.builtInFontCatalog.find(f => f.value === fontCssValue);
     const slug = matched ? matched.slug : null;
@@ -346,7 +366,8 @@ window.VS.modules.typography = {
     const txt = prompt(isValidPath ? '輸入沿著路徑排列的文字：' : '請輸入文字內容：', 'Vector Studio 設計');
     if (!txt || !txt.trim()) return;
 
-    const fontFam = document.getElementById('selFontFamily').value;
+    const selEl = document.getElementById('selFontFamily');
+    const fontFam = (selEl && selEl.value) ? selEl.value : "'Noto Sans TC', sans-serif";
     this.ensureFontReady(fontFam);
 
     const activeWmBtn = document.querySelector('[data-writingmode].active-mini');
@@ -360,9 +381,9 @@ window.VS.modules.typography = {
       y: pt.y,
       text: txt,
       fontFamily: fontFam,
-      fontSize: parseInt(document.getElementById('inpFontSize').value, 10) || 36,
-      fontWeight: document.getElementById('selFontWeight').value || '400',
-      letterSpacing: parseFloat(document.getElementById('inpLetterSpacing').value) || 0,
+      fontSize: parseInt(document.getElementById('inpFontSize')?.value, 10) || 36,
+      fontWeight: document.getElementById('selFontWeight')?.value || '400',
+      letterSpacing: parseFloat(document.getElementById('inpLetterSpacing')?.value) || 0,
       textAnchor: 'start',
       writingMode: isValidPath ? 'horizontal-tb' : writingMode,
       pathRefId: isValidPath ? hitShape.id : null,
@@ -379,7 +400,7 @@ window.VS.modules.typography = {
     this.vs.pushHistory();
     this.vs.renderAll();
 
-    document.querySelector('[data-tab="typography"]').click();
+    document.querySelector('[data-tab="typography"]')?.click();
   },
 
   bindSelectedTextToPath() {
@@ -552,9 +573,13 @@ window.VS.modules.typography = {
         });
         this.renderFontDropdown();
 
-        document.getElementById('selFontFamily').value = val;
-        document.getElementById('lblCurrentFont').textContent = `${fontName} (自訂)`;
-        document.getElementById('lblCurrentFont').style.fontFamily = val;
+        const selEl = document.getElementById('selFontFamily');
+        const lblEl = document.getElementById('lblCurrentFont');
+        if (selEl) selEl.value = val;
+        if (lblEl) {
+          lblEl.textContent = `${fontName} (自訂)`;
+          lblEl.style.fontFamily = val;
+        }
         this.applyPreviewFontToSelection(val);
         this.vs.pushHistory();
         alert(`已將「${fontName}」永久存入字體資料庫！之後重新整理網頁也會自動保留。`);
@@ -567,9 +592,12 @@ window.VS.modules.typography = {
 
   syncUI(firstShape) {
     if (!firstShape || firstShape.type !== 'text') return;
-    document.getElementById('inpTextContent').value = firstShape.text || '';
+    const inpContent = document.getElementById('inpTextContent');
+    if (inpContent) inpContent.value = firstShape.text || '';
+
     const fontVal = firstShape.fontFamily || "'Noto Sans TC', sans-serif";
-    document.getElementById('selFontFamily').value = fontVal;
+    const selEl = document.getElementById('selFontFamily');
+    if (selEl) selEl.value = fontVal;
 
     const allItems = [...this.builtInFontCatalog, ...this.dynamicFontItems];
     const found = allItems.find(i => i.value === fontVal);
@@ -579,9 +607,12 @@ window.VS.modules.typography = {
       lbl.style.fontFamily = fontVal;
     }
 
-    document.getElementById('inpFontSize').value = firstShape.fontSize || 32;
-    document.getElementById('selFontWeight').value = firstShape.fontWeight || '400';
-    document.getElementById('inpLetterSpacing').value = firstShape.letterSpacing || 0;
+    const inpSz = document.getElementById('inpFontSize');
+    const selWt = document.getElementById('selFontWeight');
+    const inpLs = document.getElementById('inpLetterSpacing');
+    if (inpSz) inpSz.value = firstShape.fontSize || 32;
+    if (selWt) selWt.value = firstShape.fontWeight || '400';
+    if (inpLs) inpLs.value = firstShape.letterSpacing || 0;
 
     const wm = firstShape.writingMode || 'horizontal-tb';
     document.querySelectorAll('[data-writingmode]').forEach(btn => {
@@ -610,35 +641,47 @@ window.VS.modules.typography = {
           this.closeFontDropdown(true);
         } else {
           const first = this.vs.state.shapes.find(item => this.vs.state.selectedIds.includes(item.id) && item.type === 'text');
-          this.previewOriginalFont = first ? first.fontFamily : document.getElementById('selFontFamily').value;
+          const selEl = document.getElementById('selFontFamily');
+          this.previewOriginalFont = first ? first.fontFamily : (selEl ? selEl.value : "'Noto Sans TC', sans-serif");
           this.lastPreviewValue = null;
           listEl.style.display = 'block';
         }
       });
 
       window.addEventListener('click', (e) => {
-        if (listEl.style.display === 'block' && !listEl.contains(e.target) && e.target !== btnPicker) {
+        if (listEl.style.display === 'block' && !listEl.contains(e.target) && !btnPicker.contains(e.target)) {
           this.closeFontDropdown(true);
         }
       });
     }
 
-    document.getElementById('inpTextContent').addEventListener('input', (e) => {
+    // 兼容舊版原生 select 的 change 事件
+    const selEl = document.getElementById('selFontFamily');
+    if (selEl && selEl.tagName === 'SELECT') {
+      selEl.addEventListener('change', async (e) => {
+        const val = e.target.value;
+        updateSelectedText(obj => { obj.fontFamily = val; });
+        await this.ensureFontReady(val);
+        this.vs.pushHistory();
+      });
+    }
+
+    document.getElementById('inpTextContent')?.addEventListener('input', (e) => {
       updateSelectedText(obj => { obj.text = e.target.value; obj.name = `文字: ${e.target.value.slice(0, 10)}`; });
     });
 
-    document.getElementById('inpFontSize').addEventListener('change', (e) => {
+    document.getElementById('inpFontSize')?.addEventListener('change', (e) => {
       const sz = Math.max(6, parseInt(e.target.value, 10) || 32);
       updateSelectedText(obj => { obj.fontSize = sz; });
       this.vs.pushHistory();
     });
 
-    document.getElementById('selFontWeight').addEventListener('change', (e) => {
+    document.getElementById('selFontWeight')?.addEventListener('change', (e) => {
       updateSelectedText(obj => { obj.fontWeight = e.target.value; });
       this.vs.pushHistory();
     });
 
-    document.getElementById('inpLetterSpacing').addEventListener('change', (e) => {
+    document.getElementById('inpLetterSpacing')?.addEventListener('change', (e) => {
       const ls = parseFloat(e.target.value) || 0;
       updateSelectedText(obj => { obj.letterSpacing = ls; });
       this.vs.pushHistory();
@@ -665,21 +708,21 @@ window.VS.modules.typography = {
       });
     });
 
-    document.getElementById('btnTextPathOffset').addEventListener('click', () => {
+    document.getElementById('btnTextPathOffset')?.addEventListener('click', () => {
       updateSelectedText(obj => {
         if (obj.pathRefId) obj.pathOffset = ((obj.pathOffset || 0) + 10) % 100;
       });
       this.vs.pushHistory();
     });
 
-    document.getElementById('btnTextOnPath').addEventListener('click', () => this.bindSelectedTextToPath());
-    document.getElementById('btnCreateOutlines').addEventListener('click', () => this.convertTextToOutlines());
-    document.getElementById('btnLoadLocalFonts').addEventListener('click', () => this.loadLocalSystemFonts());
+    document.getElementById('btnTextOnPath')?.addEventListener('click', () => this.bindSelectedTextToPath());
+    document.getElementById('btnCreateOutlines')?.addEventListener('click', () => this.convertTextToOutlines());
+    document.getElementById('btnLoadLocalFonts')?.addEventListener('click', () => this.loadLocalSystemFonts());
 
-    document.getElementById('btnImportFontFile').addEventListener('click', () => {
-      document.getElementById('fontFileInput').click();
+    document.getElementById('btnImportFontFile')?.addEventListener('click', () => {
+      document.getElementById('fontFileInput')?.click();
     });
-    document.getElementById('fontFileInput').addEventListener('change', (e) => {
+    document.getElementById('fontFileInput')?.addEventListener('change', (e) => {
       if (e.target.files[0]) this.importCustomFontFile(e.target.files[0]);
       e.target.value = '';
     });

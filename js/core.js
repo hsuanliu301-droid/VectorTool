@@ -1,0 +1,649 @@
+// ===== Vector Studio 主控核心 (core.js) =====
+window.VS = {
+  state: {
+    tool: 'select',
+    spacePanning: false,
+    ctrlTempSelect: false,
+    shapes: [],
+    selectedIds: [],
+    keyObjectId: null,       // 對齊關鍵物件 ID
+    isolatedGroupId: null,   // 隔離編輯模式群組/遮罩 ID
+    outlineView: false,      // Ctrl+Y 外框骨架檢視模式
+    activeColorTarget: 'fill',
+    currentFill: '#2680eb',
+    currentStroke: '#000000',
+    currentStrokeWidth: 2,
+    zoom: 1,
+    panX: 80,
+    panY: 40,
+    artboardW: 794,          // 預設 A4 (210mm @ 96dpi)
+    artboardH: 1123,         // 預設 A4 (297mm @ 96dpi)
+    unit: 'mm',              // 'mm' | 'px'
+    showBleed: false,
+    showRulers: true,
+    smartGuides: true,
+    userGuides: [],          // { id, axis: 'x'|'y', pos }
+    swatches: [
+      '#ffffff', '#000000', '#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#2680eb',
+      '#5856d6', '#af52de', '#ff2d55', '#8e8e93', '#d1d1d6', '#3a3a3c', '#0f3d75', '#6b2d00'
+    ],
+    history: [],
+    historyIndex: -1,
+    lastTransform: null,     // 供 Ctrl+D 再次變形/複製使用
+    penPath: null,
+    selectedAnchor: null
+  },
+
+  idCounter: 1,
+  genId(prefix = 'obj') {
+    return `${prefix}_${this.idCounter++}`;
+  },
+
+  dom: {},
+  modules: {},
+
+  init() {
+    this.dom = {
+      svg: document.getElementById('mainSvg'),
+      svgDefs: document.getElementById('svgDefs'),
+      worldGroup: document.getElementById('worldGroup'),
+      artboardBg: document.getElementById('artboardBg'),
+      artboardGrid: document.getElementById('artboardGrid'),
+      artboardBleed: document.getElementById('artboardBleed'),
+      artworkLayer: document.getElementById('artworkLayer'),
+      userGuidesLayer: document.getElementById('userGuidesLayer'),
+      overlayLayer: document.getElementById('overlayLayer'),
+      guidesLayer: document.getElementById('guidesLayer'),
+      viewport: document.getElementById('viewport')
+    };
+
+    // 初始化無頭 Paper.js 向量幾何引擎
+    if (window.paper) {
+      const offCanvas = document.createElement('canvas');
+      paper.setup(offCanvas);
+    }
+
+    // 初始化各獨立子模組
+    Object.values(this.modules).forEach(mod => {
+      if (typeof mod.init === 'function') mod.init(this);
+    });
+
+    this.centerArtboard();
+    this.renderSwatches();
+    this.pushHistory();
+    this.renderAll();
+    this.bindCoreUI();
+  },
+
+  // ===== 座標與視窗轉換 =====
+  centerArtboard() {
+    const rect = this.dom.viewport.getBoundingClientRect();
+    const s = this.state;
+    s.zoom = Math.min((rect.width - 80) / s.artboardW, (rect.height - 60) / s.artboardH, 1);
+    s.zoom = Math.max(0.15, Math.round(s.zoom * 100) / 100);
+    s.panX = Math.round((rect.width - s.artboardW * s.zoom) / 2);
+    s.panY = Math.round((rect.height - s.artboardH * s.zoom) / 2);
+    this.updateTransform();
+  },
+
+  updateTransform() {
+    const s = this.state;
+    this.dom.worldGroup.setAttribute('transform', `translate(${s.panX}, ${s.panY}) scale(${s.zoom})`);
+    document.getElementById('zoomLabel').textContent = `${Math.round(s.zoom * 100)}%`;
+    if (this.modules.artboard) this.modules.artboard.drawRulers();
+  },
+
+  screenToCanvas(clientX, clientY) {
+    const rect = this.dom.svg.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left - this.state.panX) / this.state.zoom,
+      y: (clientY - rect.top - this.state.panY) / this.state.zoom
+    };
+  },
+
+  // ===== 歷史紀錄 (Undo / Redo) =====
+  pushHistory() {
+    const s = this.state;
+    const snap = JSON.stringify({
+      shapes: s.shapes,
+      artboardW: s.artboardW,
+      artboardH: s.artboardH
+    });
+    if (s.historyIndex < s.history.length - 1) {
+      s.history = s.history.slice(0, s.historyIndex + 1);
+    }
+    s.history.push(snap);
+    if (s.history.length > 50) s.history.shift();
+    else s.historyIndex++;
+  },
+
+  undo() {
+    const s = this.state;
+    if (s.historyIndex > 0) {
+      s.historyIndex--;
+      this.restoreSnapshot(s.history[s.historyIndex]);
+    }
+  },
+
+  redo() {
+    const s = this.state;
+    if (s.historyIndex < s.history.length - 1) {
+      s.historyIndex++;
+      this.restoreSnapshot(s.history[s.historyIndex]);
+    }
+  },
+
+  restoreSnapshot(snapStr) {
+    const data = JSON.parse(snapStr);
+    const s = this.state;
+    s.shapes = data.shapes;
+    s.artboardW = data.artboardW;
+    s.artboardH = data.artboardH;
+    s.selectedIds = s.selectedIds.filter(id => s.shapes.some(item => item.id === id));
+    s.penPath = null;
+    this.renderAll();
+  },
+
+  // ===== 幾何邊界框與路徑建構工具 =====
+  getShapeBBox(s) {
+    if (['rect', 'ellipse', 'star', 'image'].includes(s.type)) {
+      return { x: s.x, y: s.y, width: s.width, height: s.height };
+    }
+    if (s.type === 'line') {
+      return {
+        x: Math.min(s.x1, s.x2),
+        y: Math.min(s.y1, s.y2),
+        width: Math.max(1, Math.abs(s.x2 - s.x1)),
+        height: Math.max(1, Math.abs(s.y2 - s.y1))
+      };
+    }
+    if (s.type === 'path') {
+      if (s.rawD && (!s.points || s.points.length === 0)) {
+        return s.cachedBBox || { x: 0, y: 0, width: 100, height: 100 };
+      }
+      if (!s.points || s.points.length === 0) return { x: 0, y: 0, width: 0, height: 0 };
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      s.points.forEach(p => {
+        [p.x, p.inX, p.outX].forEach(vx => { if (vx !== undefined) { minX = Math.min(minX, vx); maxX = Math.max(maxX, vx); } });
+        [p.y, p.inY, p.outY].forEach(vy => { if (vy !== undefined) { minY = Math.min(minY, vy); maxY = Math.max(maxY, vy); } });
+      });
+      return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
+    }
+    if (s.type === 'text') {
+      const fs = s.fontSize || 32;
+      const w = Math.max(24, (s.text || '文字').length * fs * 0.65);
+      return { x: s.x, y: s.y - fs * 0.85, width: w, height: fs * 1.15 };
+    }
+    return { x: 0, y: 0, width: 0, height: 0 };
+  },
+
+  getSelectionBBox(ids = this.state.selectedIds) {
+    if (ids.length === 0) return null;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    ids.forEach(id => {
+      const s = this.state.shapes.find(item => item.id === id);
+      if (!s) return;
+      const b = this.getShapeBBox(s);
+      minX = Math.min(minX, b.x);
+      minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.width);
+      maxY = Math.max(maxY, b.y + b.height);
+    });
+    return minX === Infinity ? null : { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  },
+
+  buildPathD(points, closed = false) {
+    if (!points || points.length === 0) return '';
+    let d = `M ${points[0].x} ${points[0].y}`;
+    for (let i = 1; i < points.length; i++) {
+      const prev = points[i - 1], curr = points[i];
+      const c1x = prev.outX !== undefined ? prev.outX : prev.x;
+      const c1y = prev.outY !== undefined ? prev.outY : prev.y;
+      const c2x = curr.inX !== undefined ? curr.inX : curr.x;
+      const c2y = curr.inY !== undefined ? curr.inY : curr.y;
+      d += ` C ${c1x} ${c1y}, ${c2x} ${c2y}, ${curr.x} ${curr.y}`;
+    }
+    if (closed && points.length > 1) {
+      const prev = points[points.length - 1], curr = points[0];
+      const c1x = prev.outX !== undefined ? prev.outX : prev.x;
+      const c1y = prev.outY !== undefined ? prev.outY : prev.y;
+      const c2x = curr.inX !== undefined ? curr.inX : curr.x;
+      const c2y = curr.inY !== undefined ? curr.inY : curr.y;
+      d += ` C ${c1x} ${c1y}, ${c2x} ${c2y}, ${curr.x} ${curr.y} Z`;
+    }
+    return d;
+  },
+
+  buildStarPoints(x, y, w, h, spikes = 5) {
+    const cx = x + w / 2, cy = y + h / 2;
+    const outerRx = w / 2, outerRy = h / 2;
+    const innerRx = outerRx * 0.42, innerRy = outerRy * 0.42;
+    const pts = [];
+    for (let i = 0; i < spikes * 2; i++) {
+      const angle = (i * Math.PI) / spikes - Math.PI / 2;
+      const rx = i % 2 === 0 ? outerRx : innerRx;
+      const ry = i % 2 === 0 ? outerRy : innerRy;
+      pts.push(`${(cx + Math.cos(angle) * rx).toFixed(2)},${(cy + Math.sin(angle) * ry).toFixed(2)}`);
+    }
+    return pts.join(' ');
+  },
+
+  // ===== 總渲染引擎 (含漸層 Defs、剪裁遮罩、外框模式 Ctrl+Y、隔離模式) =====
+  renderAll() {
+    const s = this.state;
+    this.dom.artboardBg.setAttribute('width', s.artboardW);
+    this.dom.artboardBg.setAttribute('height', s.artboardH);
+    this.dom.artboardGrid.setAttribute('width', s.artboardW);
+    this.dom.artboardGrid.setAttribute('height', s.artboardH);
+
+    // 3mm 印刷出血線 (3mm ≈ 11.34px @ 96dpi)
+    const bleedPx = 11.34;
+    this.dom.artboardBleed.setAttribute('x', -bleedPx);
+    this.dom.artboardBleed.setAttribute('y', -bleedPx);
+    this.dom.artboardBleed.setAttribute('width', s.artboardW + bleedPx * 2);
+    this.dom.artboardBleed.setAttribute('height', s.artboardH + bleedPx * 2);
+    this.dom.artboardBleed.setAttribute('opacity', s.showBleed ? '1' : '0');
+
+    // 更新隔離模式橫幅
+    const isoBanner = document.getElementById('isolationBanner');
+    if (isoBanner) isoBanner.style.display = s.isolatedGroupId ? 'flex' : 'none';
+
+    this.renderArtwork();
+    if (this.modules.tools) this.modules.tools.renderOverlays();
+    if (this.modules.artboard) this.modules.artboard.renderUserGuides();
+    this.renderLayersPanel();
+    this.syncPropertiesPanel();
+    this.updateColorSwatchesUI();
+  },
+
+  createSvgElementFromShape(s, isOutlineMode = false) {
+    let el;
+    const bbox = this.getShapeBBox(s);
+    const cx = bbox.x + bbox.width / 2;
+    const cy = bbox.y + bbox.height / 2;
+
+    if (s.type === 'rect') {
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      el.setAttribute('x', s.x); el.setAttribute('y', s.y);
+      el.setAttribute('width', s.width); el.setAttribute('height', s.height);
+      if (s.rx) el.setAttribute('rx', s.rx);
+    } else if (s.type === 'ellipse') {
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+      el.setAttribute('cx', s.x + s.width / 2); el.setAttribute('cy', s.y + s.height / 2);
+      el.setAttribute('rx', s.width / 2); el.setAttribute('ry', s.height / 2);
+    } else if (s.type === 'line') {
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      el.setAttribute('x1', s.x1); el.setAttribute('y1', s.y1);
+      el.setAttribute('x2', s.x2); el.setAttribute('y2', s.y2);
+    } else if (s.type === 'star') {
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+      el.setAttribute('points', this.buildStarPoints(s.x, s.y, s.width, s.height));
+    } else if (s.type === 'path') {
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      el.setAttribute('d', s.rawD || this.buildPathD(s.points, s.closed));
+      if (s.fillRule) el.setAttribute('fill-rule', s.fillRule);
+    } else if (s.type === 'image') {
+      if (isOutlineMode) {
+        el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        el.setAttribute('x', s.x); el.setAttribute('y', s.y);
+        el.setAttribute('width', s.width); el.setAttribute('height', s.height);
+      } else {
+        el = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+        el.setAttribute('x', s.x); el.setAttribute('y', s.y);
+        el.setAttribute('width', s.width); el.setAttribute('height', s.height);
+        el.setAttribute('href', s.src);
+        el.setAttribute('preserveAspectRatio', 'none');
+      }
+    } else if (s.type === 'text') {
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      el.setAttribute('font-size', s.fontSize || 32);
+      el.setAttribute('font-weight', s.fontWeight || '400');
+      el.setAttribute('font-family', s.fontFamily || "'Noto Sans TC', sans-serif");
+      if (s.letterSpacing) el.setAttribute('letter-spacing', `${s.letterSpacing}px`);
+      if (s.textAnchor) el.setAttribute('text-anchor', s.textAnchor);
+
+      if (s.pathRefId) {
+        // 沿著路徑排列文字 (Type on a Path)
+        const tp = document.createElementNS('http://www.w3.org/2000/svg', 'textPath');
+        tp.setAttribute('href', `#path_def_${s.pathRefId}`);
+        tp.setAttribute('startOffset', `${s.pathOffset || 0}%`);
+        tp.textContent = s.text || '路徑文字';
+        el.appendChild(tp);
+      } else {
+        el.setAttribute('x', s.x);
+        el.setAttribute('y', s.y);
+        el.textContent = s.text || '輸入文字';
+      }
+    }
+
+    if (!el) return null;
+    el.dataset.id = s.id;
+
+    // 處理漸層填色定義
+    let fillVal = s.fill || 'none';
+    if (s.gradient && !isOutlineMode && this.modules.gradient) {
+      const gradId = this.modules.gradient.ensureGradientDef(s);
+      fillVal = `url(#${gradId})`;
+    }
+
+    if (isOutlineMode) {
+      el.setAttribute('fill', 'none');
+      el.setAttribute('stroke', '#111111');
+      el.setAttribute('stroke-width', 1 / this.state.zoom);
+    } else {
+      if (s.type !== 'image') {
+        el.setAttribute('fill', s.type === 'line' ? 'none' : fillVal);
+        el.setAttribute('stroke', s.stroke || 'none');
+        el.setAttribute('stroke-width', s.strokeWidth ?? 2);
+        el.setAttribute('stroke-linecap', 'round');
+        el.setAttribute('stroke-linejoin', 'round');
+        if (s.dashed) el.setAttribute('stroke-dasharray', `${(s.strokeWidth || 2) * 3} ${(s.strokeWidth || 2) * 2}`);
+      }
+      // 隔離模式淡化外部物件
+      const baseOp = s.opacity ?? 1;
+      const isoDim = (this.state.isolatedGroupId && s.groupId !== this.state.isolatedGroupId && s.clipGroupId !== this.state.isolatedGroupId) ? 0.22 : 1;
+      el.setAttribute('opacity', baseOp * isoDim);
+    }
+
+    if (s.rotation && !s.pathRefId) {
+      el.setAttribute('transform', `rotate(${s.rotation} ${cx} ${cy})`);
+    }
+    return el;
+  },
+
+  renderArtwork() {
+    const s = this.state;
+    // 清空動態 Defs（保留 gridPattern）
+    Array.from(this.dom.svgDefs.children).forEach(ch => {
+      if (ch.id !== 'gridPattern') ch.remove();
+    });
+
+    // 註冊被「路徑文字」參照的路徑定義
+    s.shapes.forEach(item => {
+      if (s.shapes.some(t => t.pathRefId === item.id)) {
+        const defPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        defPath.id = `path_def_${item.id}`;
+        defPath.setAttribute('d', item.rawD || this.buildPathD(item.points, item.closed));
+        this.dom.svgDefs.appendChild(defPath);
+      }
+    });
+
+    // 建立剪裁遮罩 (clipPath) 群組容器
+    const clipContainers = {};
+    s.shapes.forEach(item => {
+      if (item.isClipMask && item.clipGroupId) {
+        const cp = document.createElementNS('http://www.w3.org/2000/svg', 'clipPath');
+        cp.id = `clip_${item.clipGroupId}`;
+        const maskEl = this.createSvgElementFromShape(item, false);
+        if (maskEl) {
+          maskEl.removeAttribute('opacity');
+          cp.appendChild(maskEl);
+          this.dom.svgDefs.appendChild(cp);
+        }
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        if (!s.outlineView) g.setAttribute('clip-path', `url(#clip_${item.clipGroupId})`);
+        clipContainers[item.clipGroupId] = g;
+        this.dom.artworkLayer.appendChild(g);
+      }
+    });
+
+    // 清除舊的非遮罩直接子元素
+    Array.from(this.dom.artworkLayer.children).forEach(ch => {
+      if (!Object.values(clipContainers).includes(ch)) ch.remove();
+    });
+
+    s.shapes.forEach(item => {
+      if (!item.visible) return;
+      const el = this.createSvgElementFromShape(item, s.outlineView);
+      if (!el) return;
+
+      if (item.isClipMask) {
+        // 遮罩路徑本身維持透明但可被點選，外框檢視時顯示輪廓
+        el.setAttribute('fill', 'transparent');
+        el.setAttribute('stroke', s.outlineView ? '#2680eb' : 'none');
+        this.dom.artworkLayer.appendChild(el);
+      } else if (item.clipGroupId && clipContainers[item.clipGroupId]) {
+        clipContainers[item.clipGroupId].appendChild(el);
+      } else {
+        this.dom.artworkLayer.appendChild(el);
+      }
+    });
+  },
+
+  // ===== 群組、遮罩 (Ctrl+7)、隔離模式 =====
+  groupSelected() {
+    if (this.state.selectedIds.length < 2) return;
+    const gid = this.genId('grp');
+    this.state.shapes.forEach(s => {
+      if (this.state.selectedIds.includes(s.id)) s.groupId = gid;
+    });
+    this.pushHistory();
+    this.renderAll();
+  },
+
+  ungroupSelected() {
+    let changed = false;
+    this.state.shapes.forEach(s => {
+      if (this.state.selectedIds.includes(s.id) && s.groupId) {
+        delete s.groupId;
+        changed = true;
+      }
+    });
+    if (changed) { this.pushHistory(); this.renderAll(); }
+  },
+
+  makeClippingMask() {
+    if (this.state.selectedIds.length < 2) {
+      alert('請先選取至少兩個物件（最上層形狀將作為遮罩裁切框）。');
+      return;
+    }
+    const ordered = this.state.shapes.filter(s => this.state.selectedIds.includes(s.id));
+    const topMask = ordered[ordered.length - 1];
+    if (['image', 'line', 'text'].includes(topMask.type)) {
+      alert('最上層遮罩必須是封閉幾何形狀或鋼筆路徑（例如矩形、圓形、星形）。');
+      return;
+    }
+    const cid = this.genId('clipgrp');
+    ordered.forEach(s => {
+      s.clipGroupId = cid;
+      s.isClipMask = (s.id === topMask.id);
+    });
+    this.pushHistory();
+    this.renderAll();
+  },
+
+  releaseClippingMask() {
+    let changed = false;
+    this.state.shapes.forEach(s => {
+      if (this.state.selectedIds.includes(s.id) && s.clipGroupId) {
+        delete s.clipGroupId;
+        delete s.isClipMask;
+        changed = true;
+      }
+    });
+    if (changed) { this.pushHistory(); this.renderAll(); }
+  },
+
+  enterIsolation(groupId) {
+    this.state.isolatedGroupId = groupId;
+    this.state.selectedIds = [];
+    this.renderAll();
+  },
+
+  exitIsolation() {
+    if (this.state.isolatedGroupId) {
+      this.state.isolatedGroupId = null;
+      this.state.selectedIds = [];
+      this.renderAll();
+    }
+  },
+
+  // ===== 色票與圖層同步 =====
+  renderSwatches() {
+    const grid = document.getElementById('swatchesGrid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    this.state.swatches.forEach(hex => {
+      const chip = document.createElement('div');
+      chip.className = 'swatch-chip';
+      chip.style.backgroundColor = hex;
+      chip.title = `套用色票 ${hex}`;
+      chip.addEventListener('click', () => this.applyColorChange(this.state.activeColorTarget, hex));
+      grid.appendChild(chip);
+    });
+  },
+
+  applyColorChange(target, color) {
+    const s = this.state;
+    if (target === 'fill') s.currentFill = color;
+    else s.currentStroke = color;
+
+    if (s.selectedIds.length > 0) {
+      s.selectedIds.forEach(id => {
+        const obj = s.shapes.find(item => item.id === id);
+        if (!obj) return;
+        if (target === 'fill' && obj.type !== 'line') {
+          obj.fill = color;
+          delete obj.gradient;
+        }
+        if (target === 'stroke') obj.stroke = color;
+      });
+      this.pushHistory();
+    }
+    this.renderAll();
+  },
+
+  updateColorSwatchesUI() {
+    const s = this.state;
+    const fillBox = document.getElementById('fillSwatchBox');
+    const strokeBox = document.getElementById('strokeSwatchBox');
+    fillBox.classList.toggle('focused', s.activeColorTarget === 'fill');
+    strokeBox.classList.toggle('focused', s.activeColorTarget === 'stroke');
+
+    if (s.currentFill === 'none') {
+      fillBox.classList.add('none-slash');
+      fillBox.style.backgroundColor = '#ffffff';
+    } else {
+      fillBox.classList.remove('none-slash');
+      fillBox.style.backgroundColor = s.currentFill;
+      document.getElementById('inpFillColor').value = s.currentFill.startsWith('#') && s.currentFill.length === 7 ? s.currentFill : '#2680eb';
+    }
+
+    if (s.currentStroke === 'none') {
+      strokeBox.classList.add('none-slash');
+      strokeBox.style.backgroundColor = '#ffffff';
+    } else {
+      strokeBox.classList.remove('none-slash');
+      strokeBox.style.backgroundColor = s.currentStroke;
+      document.getElementById('inpStrokeColor').value = s.currentStroke.startsWith('#') && s.currentStroke.length === 7 ? s.currentStroke : '#000000';
+    }
+  },
+
+  syncPropertiesPanel() {
+    const s = this.state;
+    if (this.modules.artboard) this.modules.artboard.syncUI();
+
+    const bbox = this.getSelectionBBox();
+    const first = s.selectedIds.length > 0 ? s.shapes.find(item => item.id === s.selectedIds[0]) : null;
+
+    // 嵌入圖片時顯示「影像描圖」面板
+    const traceBox = document.getElementById('imageTraceProps');
+    if (traceBox) traceBox.style.display = (first && first.type === 'image') ? 'block' : 'none';
+
+    if (bbox && first) {
+      document.getElementById('inpX').value = Math.round(bbox.x);
+      document.getElementById('inpY').value = Math.round(bbox.y);
+      document.getElementById('inpW').value = Math.round(bbox.width);
+      document.getElementById('inpH').value = Math.round(bbox.height);
+      document.getElementById('inpRot').value = first.rotation || 0;
+      document.getElementById('inpRx').value = first.rx || 0;
+      document.getElementById('inpStrokeWidth').value = first.strokeWidth ?? 2;
+      document.getElementById('inpOpacity').value = Math.round((first.opacity ?? 1) * 100);
+      document.getElementById('chkDashed').checked = !!first.dashed;
+
+      if (this.modules.gradient) this.modules.gradient.syncUI(first);
+      if (this.modules.typography) this.modules.typography.syncUI(first);
+    } else {
+      ['inpX', 'inpY', 'inpW', 'inpH', 'inpRot', 'inpRx'].forEach(id => {
+        document.getElementById(id).value = '';
+      });
+    }
+  },
+
+  renderLayersPanel() {
+    const list = document.getElementById('layersList');
+    if (!list) return;
+    list.innerHTML = '';
+    [...this.state.shapes].reverse().forEach(item => {
+      const row = document.createElement('div');
+      const isSel = this.state.selectedIds.includes(item.id);
+      const isKey = this.state.keyObjectId === item.id;
+      row.className = 'layer-item' + (isSel ? ' selected' : '') + (isKey ? ' key-object' : '');
+      const badge = item.isClipMask ? '✂️ ' : (item.clipGroupId ? '↳ ' : (item.groupId ? '📁 ' : ''));
+      row.innerHTML = `
+        <button class="layer-btn" data-act="vis">${item.visible ? '👁' : '—'}</button>
+        <button class="layer-btn" data-act="lock">${item.locked ? '🔒' : '🔓'}</button>
+        <span class="layer-name">${badge}${item.name}</span>
+      `;
+      row.addEventListener('click', (e) => {
+        const act = e.target.dataset.act;
+        if (act === 'vis') { item.visible = !item.visible; this.pushHistory(); this.renderAll(); return; }
+        if (act === 'lock') { item.locked = !item.locked; this.renderAll(); return; }
+        if (e.shiftKey) {
+          if (this.state.selectedIds.includes(item.id)) {
+            this.state.selectedIds = this.state.selectedIds.filter(id => id !== item.id);
+          } else {
+            this.state.selectedIds.push(item.id);
+          }
+        } else {
+          this.state.selectedIds = [item.id];
+          this.state.keyObjectId = item.id;
+        }
+        this.renderAll();
+      });
+      list.appendChild(row);
+    });
+  },
+
+  bindCoreUI() {
+    // 右側頁籤切換
+    document.querySelectorAll('.panel-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.panel-tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.panel-content').forEach(c => c.classList.remove('active'));
+        tab.classList.add('active');
+        document.getElementById(`tab-${tab.dataset.tab}`).classList.add('active');
+      });
+    });
+
+    document.getElementById('btnUndo').addEventListener('click', () => this.undo());
+    document.getElementById('btnRedo').addEventListener('click', () => this.redo());
+    document.getElementById('btnGroup').addEventListener('click', () => this.groupSelected());
+    document.getElementById('btnUngroup').addEventListener('click', () => this.ungroupSelected());
+    document.getElementById('btnClipMask').addEventListener('click', () => this.makeClippingMask());
+    document.getElementById('btnReleaseMask').addEventListener('click', () => this.releaseClippingMask());
+    document.getElementById('btnExitIsolation').addEventListener('click', () => this.exitIsolation());
+
+    document.getElementById('chkOutlineView').addEventListener('change', (e) => {
+      this.state.outlineView = e.target.checked;
+      this.renderAll();
+    });
+    document.getElementById('chkSmartGuides').addEventListener('change', (e) => {
+      this.state.smartGuides = e.target.checked;
+    });
+
+    document.getElementById('btnSaveSwatch').addEventListener('click', () => {
+      const c = this.state.currentFill;
+      if (c && c !== 'none' && !this.state.swatches.includes(c)) {
+        this.state.swatches.push(c);
+        this.renderSwatches();
+      }
+    });
+
+    document.getElementById('btnZoomIn').addEventListener('click', () => { this.state.zoom = Math.min(8, this.state.zoom * 1.25); this.updateTransform(); });
+    document.getElementById('btnZoomOut').addEventListener('click', () => { this.state.zoom = Math.max(0.1, this.state.zoom * 0.8); this.updateTransform(); });
+    document.getElementById('btnZoomFit').addEventListener('click', () => this.centerArtboard());
+  }
+};
+
+window.addEventListener('DOMContentLoaded', () => window.VS.init());

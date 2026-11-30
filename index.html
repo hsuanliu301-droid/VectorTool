@@ -498,14 +498,17 @@
             <div class="input-group"><label>行距</label><input type="number" id="inpLineHeight" value="1.2" min="0.5" max="4" step="0.1" /></div>
           </div>
         </div>
-
         <div class="prop-section">
-          <div class="prop-title">段落對齊 (Paragraph)</div>
-          <div class="action-grid" style="margin-bottom:8px;">
-            <button class="icon-action-btn" data-textalign="start" title="文字靠左對齊">靠左</button>
+          <div class="prop-title">段落對齊與書寫方向 (Paragraph)</div>
+          <div class="action-grid" style="margin-bottom:6px;">
+            <button class="icon-action-btn" data-textalign="start" title="文字靠左/靠上對齊">靠左</button>
             <button class="icon-action-btn" data-textalign="middle" title="文字置中對齊">置中</button>
-            <button class="icon-action-btn" data-textalign="end" title="文字靠右對齊">靠右</button>
+            <button class="icon-action-btn" data-textalign="end" title="文字靠右/靠下對齊">靠右</button>
             <button class="icon-action-btn" id="btnTextPathOffset" title="調整路徑文字起始偏移">+偏移</button>
+          </div>
+          <div style="display:flex;gap:4px;">
+            <button class="icon-action-btn active-mini" data-writingmode="horizontal-tb" style="flex:1;" title="傳統橫向書寫">橫排文字 (→)</button>
+            <button class="icon-action-btn" data-writingmode="vertical-rl" style="flex:1;" title="繁體中文直式書寫（由上而下）">直排文字 (↓)</button>
           </div>
         </div>
 

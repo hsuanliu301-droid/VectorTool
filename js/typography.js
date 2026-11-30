@@ -49,6 +49,10 @@ window.VS.modules.typography = {
     const fontFam = document.getElementById('selFontFamily').value;
     this.ensureGoogleFont(fontFam);
 
+    // 讀取目前面板選取的書寫方向（橫排或直排）
+    const activeWmBtn = document.querySelector('[data-writingmode].active-mini');
+    const writingMode = activeWmBtn ? activeWmBtn.dataset.writingmode : 'horizontal-tb';
+
     const newText = {
       id: this.vs.genId('text'),
       type: 'text',
@@ -61,6 +65,7 @@ window.VS.modules.typography = {
       fontWeight: document.getElementById('selFontWeight').value || '400',
       letterSpacing: parseFloat(document.getElementById('inpLetterSpacing').value) || 0,
       textAnchor: 'start',
+      writingMode: isValidPath ? 'horizontal-tb' : writingMode,
       pathRefId: isValidPath ? hitShape.id : null,
       pathOffset: 0,
       fill: s.currentFill === 'none' ? '#000000' : s.currentFill,
@@ -93,11 +98,12 @@ window.VS.modules.typography = {
     this.vs.modules.tools.convertShapeToPath(pathObj);
     textObj.pathRefId = pathObj.id;
     textObj.pathOffset = 0;
+    textObj.writingMode = 'horizontal-tb';
     this.vs.pushHistory();
     this.vs.renderAll();
   },
 
-  // 文字建立外框 (Ctrl + Shift + O)：使用 opentype.js 轉成真實貝茲向量路徑
+  // 文字建立外框 (Ctrl + Shift + O)：支援橫排與直排轉真實貝茲向量路徑
   async convertTextToOutlines() {
     const s = this.vs.state;
     const textObjs = s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'text');
@@ -111,7 +117,6 @@ window.VS.modules.typography = {
     }
 
     for (const tObj of textObjs) {
-      // 優先使用使用者匯入的自訂字型檔 Buffer，否則載入開源 Noto Sans TC 預設字型轉外框
       const cleanName = (tObj.fontFamily || '').replace(/['"]/g, '').split(',')[0].trim();
       let fontBuffer = this.customFontBuffers[cleanName];
 
@@ -127,14 +132,36 @@ window.VS.modules.typography = {
 
       if (fontBuffer) {
         const font = opentype.parse(fontBuffer);
-        const otPath = font.getPath(tObj.text || 'Text', tObj.x, tObj.y, tObj.fontSize || 36);
-        const svgPathD = otPath.toPathData(2);
-        const bbox = otPath.getBoundingBox();
+        const fontSize = tObj.fontSize || 36;
+        const ls = tObj.letterSpacing || 0;
+        const textStr = tObj.text || 'Text';
+        let svgPathD = '';
+        let bbox = { x1: tObj.x, y1: tObj.y, x2: tObj.x + fontSize, y2: tObj.y + fontSize };
+
+        if (tObj.writingMode === 'vertical-rl') {
+          // 直排模式：由上而下逐字計算貝茲外框路徑並合併
+          const combinedPath = new opentype.Path();
+          let currY = tObj.y + fontSize * 0.85;
+          for (const char of Array.from(textStr)) {
+            const charAdvance = font.getAdvanceWidth(char, fontSize);
+            const offsetX = tObj.x - charAdvance / 2;
+            const charPath = font.getPath(char, offsetX, currY, fontSize);
+            combinedPath.extend(charPath);
+            currY += fontSize * 1.1 + ls;
+          }
+          svgPathD = combinedPath.toPathData(2);
+          bbox = combinedPath.getBoundingBox();
+        } else {
+          // 橫排模式
+          const otPath = font.getPath(textStr, tObj.x, tObj.y, fontSize, { letterSpacing: ls / fontSize });
+          svgPathD = otPath.toPathData(2);
+          bbox = otPath.getBoundingBox();
+        }
 
         const outlineShape = {
           id: this.vs.genId('path'),
           type: 'path',
-          name: `外框文字: ${(tObj.text || '').slice(0, 8)}`,
+          name: `外框文字: ${textStr.slice(0, 8)}`,
           rawD: svgPathD,
           cachedBBox: {
             x: bbox.x1, y: bbox.y1,
@@ -163,7 +190,7 @@ window.VS.modules.typography = {
     this.vs.renderAll();
   },
 
-  // 讀取電腦本地已安裝字體 (Chrome / Edge Local Font Access API)
+  // 讀取電腦本地已安裝字體
   async loadLocalSystemFonts() {
     if (!('queryLocalFonts' in window)) {
       alert('您目前的瀏覽器不支援直接讀取本機系統字體清單（建議使用最新版 Chrome 或 Edge），或請直接點擊右側「+ 匯入字型檔」載入電腦裡的 .ttf / .otf 檔案！');
@@ -188,7 +215,7 @@ window.VS.modules.typography = {
     }
   },
 
-  // 匯入自訂字型檔 (.ttf / .otf / .woff) 加入資料庫
+  // 匯入自訂字型檔 (.ttf / .otf / .woff)
   importCustomFontFile(file) {
     const reader = new FileReader();
     reader.onload = async (ev) => {
@@ -224,6 +251,12 @@ window.VS.modules.typography = {
     document.getElementById('inpFontSize').value = firstShape.fontSize || 32;
     document.getElementById('selFontWeight').value = firstShape.fontWeight || '400';
     document.getElementById('inpLetterSpacing').value = firstShape.letterSpacing || 0;
+
+    // 同步橫排/直排按鈕高亮狀態
+    const wm = firstShape.writingMode || 'horizontal-tb';
+    document.querySelectorAll('[data-writingmode]').forEach(btn => {
+      btn.classList.toggle('active-mini', btn.dataset.writingmode === wm);
+    });
   },
 
   bindEvents() {
@@ -267,6 +300,21 @@ window.VS.modules.typography = {
     document.querySelectorAll('[data-textalign]').forEach(btn => {
       btn.addEventListener('click', () => {
         updateSelectedText(obj => { obj.textAnchor = btn.dataset.textalign; });
+        this.vs.pushHistory();
+      });
+    });
+
+    // 橫排 / 直排文字切換按鈕
+    document.querySelectorAll('[data-writingmode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.writingmode;
+        document.querySelectorAll('[data-writingmode]').forEach(b => b.classList.remove('active-mini'));
+        btn.classList.add('active-mini');
+
+        updateSelectedText(obj => {
+          obj.writingMode = mode;
+          if (mode === 'vertical-rl') obj.pathRefId = null; // 切換為直排時解除路徑文字綁定
+        });
         this.vs.pushHistory();
       });
     });

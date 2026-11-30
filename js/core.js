@@ -174,7 +174,7 @@ window.VS = {
       const ls = s.letterSpacing || 0;
       const len = Array.from(s.text || '文字').length;
       if (s.writingMode === 'vertical-rl') {
-        const h = Math.max(24, len * (fs * 1.1 + ls));
+        const h = Math.max(24, len * (fs * 1.12 + ls));
         return { x: s.x - fs * 0.6, y: s.y, width: fs * 1.2, height: h };
       }
       const w = Math.max(24, len * (fs * 0.65 + ls));
@@ -301,43 +301,45 @@ window.VS = {
         el.setAttribute('preserveAspectRatio', 'none');
       }
     } else if (s.type === 'text') {
-  el = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-  const fs = s.fontSize || 32;
-  const ls = s.letterSpacing || 0;
-  el.setAttribute('font-size', fs);
-  el.setAttribute('font-weight', s.fontWeight || '400');
-  el.setAttribute('font-family', s.fontFamily || "'Noto Sans TC', sans-serif");
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      const fs = s.fontSize || 32;
+      const ls = s.letterSpacing || 0;
+      el.setAttribute('font-size', fs);
+      el.setAttribute('font-weight', s.fontWeight || '400');
+      el.setAttribute('font-family', s.fontFamily || "'Noto Sans TC', sans-serif");
 
-  if (s.pathRefId) {
-    if (s.letterSpacing) el.setAttribute('letter-spacing', `${s.letterSpacing}px`);
-    if (s.textAnchor) el.setAttribute('text-anchor', s.textAnchor);
-    const tp = document.createElementNS('http://www.w3.org/2000/svg', 'textPath');
-    tp.setAttribute('href', `#path_def_${s.pathRefId}`);
-    tp.setAttribute('startOffset', `${s.pathOffset || 0}%`);
-    tp.textContent = s.text || '路徑文字';
-    el.appendChild(tp);
-  } else if (s.writingMode === 'vertical-rl') {
-    // 直排模式：改用 <tspan> 逐字置中並強制固定垂直行進距，徹底避免缺少 vmtx 表導致中文字重疊
-    el.setAttribute('x', s.x);
-    el.setAttribute('y', s.y);
-    el.setAttribute('text-anchor', 'middle');
-    const chars = Array.from(s.text || '輸入文字');
-    const stepY = fs * 1.12 + ls;
-    chars.forEach((ch, idx) => {
-      const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
-      tspan.setAttribute('x', s.x);
-      tspan.setAttribute('y', s.y + fs * 0.85 + idx * stepY);
-      tspan.textContent = ch;
-      el.appendChild(tspan);
-    });
-  } else {
-    if (s.letterSpacing) el.setAttribute('letter-spacing', `${s.letterSpacing}px`);
-    if (s.textAnchor) el.setAttribute('text-anchor', s.textAnchor);
-    el.setAttribute('x', s.x);
-    el.setAttribute('y', s.y);
-    el.textContent = s.text || '輸入文字';
-  }
-}
+      if (s.pathRefId) {
+        // 沿著路徑排列文字 (Type on a Path)
+        if (s.letterSpacing) el.setAttribute('letter-spacing', `${s.letterSpacing}px`);
+        if (s.textAnchor) el.setAttribute('text-anchor', s.textAnchor);
+        const tp = document.createElementNS('http://www.w3.org/2000/svg', 'textPath');
+        tp.setAttribute('href', `#path_def_${s.pathRefId}`);
+        tp.setAttribute('startOffset', `${s.pathOffset || 0}%`);
+        tp.textContent = s.text || '路徑文字';
+        el.appendChild(tp);
+      } else if (s.writingMode === 'vertical-rl') {
+        // 直排模式：改用 <tspan> 逐字置中並強制固定垂直行進距，徹底避免缺少 vmtx 表導致中文字重疊
+        el.setAttribute('x', s.x);
+        el.setAttribute('y', s.y);
+        el.setAttribute('text-anchor', 'middle');
+        const chars = Array.from(s.text || '輸入文字');
+        const stepY = fs * 1.12 + ls;
+        chars.forEach((ch, idx) => {
+          const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+          tspan.setAttribute('x', s.x);
+          tspan.setAttribute('y', s.y + fs * 0.85 + idx * stepY);
+          tspan.textContent = ch;
+          el.appendChild(tspan);
+        });
+      } else {
+        if (s.letterSpacing) el.setAttribute('letter-spacing', `${s.letterSpacing}px`);
+        if (s.textAnchor) el.setAttribute('text-anchor', s.textAnchor);
+        el.setAttribute('x', s.x);
+        el.setAttribute('y', s.y);
+        el.textContent = s.text || '輸入文字';
+      }
+    }
+
     if (!el) return null;
     el.dataset.id = s.id;
 

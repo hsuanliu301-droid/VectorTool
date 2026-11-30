@@ -305,9 +305,12 @@ window.VS = {
       el.setAttribute('font-family', s.fontFamily || "'Noto Sans TC', sans-serif");
       if (s.letterSpacing) el.setAttribute('letter-spacing', `${s.letterSpacing}px`);
       if (s.textAnchor) el.setAttribute('text-anchor', s.textAnchor);
+      if (s.writingMode === 'vertical-rl') {
+        el.setAttribute('writing-mode', 'vertical-rl');
+        el.style.writingMode = 'vertical-rl';
+      }
 
       if (s.pathRefId) {
-        // 沿著路徑排列文字 (Type on a Path)
         const tp = document.createElementNS('http://www.w3.org/2000/svg', 'textPath');
         tp.setAttribute('href', `#path_def_${s.pathRefId}`);
         tp.setAttribute('startOffset', `${s.pathOffset || 0}%`);
@@ -318,6 +321,7 @@ window.VS = {
         el.setAttribute('y', s.y);
         el.textContent = s.text || '輸入文字';
       }
+    }
     }
 
     if (!el) return null;

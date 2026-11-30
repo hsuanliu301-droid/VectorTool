@@ -493,7 +493,7 @@ window.VS = {
     });
   },
 
-  applyColorChange(target, color) {
+applyColorChange(target, color, recordHistory = true) {
     const s = this.state;
     if (target === 'fill') s.currentFill = color;
     else s.currentStroke = color;
@@ -508,7 +508,7 @@ window.VS = {
         }
         if (target === 'stroke') obj.stroke = color;
       });
-      this.pushHistory();
+      if (recordHistory) this.pushHistory();
     }
     this.renderAll();
   },
@@ -643,6 +643,31 @@ window.VS = {
     document.getElementById('btnZoomIn').addEventListener('click', () => { this.state.zoom = Math.min(8, this.state.zoom * 1.25); this.updateTransform(); });
     document.getElementById('btnZoomOut').addEventListener('click', () => { this.state.zoom = Math.max(0.1, this.state.zoom * 0.8); this.updateTransform(); });
     document.getElementById('btnZoomFit').addEventListener('click', () => this.centerArtboard());
+    // 填色顏色選擇器（即時預覽 + 放開時存入歷史紀錄）
+    const inpFill = document.getElementById('inpFillColor');
+    if (inpFill) {
+      inpFill.addEventListener('input', (e) => {
+        this.state.activeColorTarget = 'fill';
+        this.applyColorChange('fill', e.target.value, false);
+      });
+      inpFill.addEventListener('change', (e) => {
+        this.state.activeColorTarget = 'fill';
+        this.applyColorChange('fill', e.target.value, true);
+      });
+    }
+
+    // 筆畫顏色選擇器（即時預覽 + 放開時存入歷史紀錄）
+    const inpStroke = document.getElementById('inpStrokeColor');
+    if (inpStroke) {
+      inpStroke.addEventListener('input', (e) => {
+        this.state.activeColorTarget = 'stroke';
+        this.applyColorChange('stroke', e.target.value, false);
+      });
+      inpStroke.addEventListener('change', (e) => {
+        this.state.activeColorTarget = 'stroke';
+        this.applyColorChange('stroke', e.target.value, true);
+      });
+    }
   }
 };
 

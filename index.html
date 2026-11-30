@@ -439,7 +439,7 @@
         </div>
       </div>
 
-      <!-- 頁籤 3：字元與段落面板 (含免費商用字庫 / 本機字體 / 路徑文字 / 轉外框) -->
+      <!-- 頁籤 3：字元與段落面板 (含免費商用字庫 / 懸停滾動預覽 / 直排文字 / 永久匯入字體) -->
       <div class="panel-content" id="tab-typography">
         <div class="prop-section">
           <div class="prop-title">字元設定 (Character)</div>
@@ -448,37 +448,22 @@
             <input type="text" id="inpTextContent" placeholder="選取文字物件後在此編輯..." />
           </div>
 
-          <div style="margin-bottom:6px;">
+          <div style="margin-bottom:6px;position:relative;">
             <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
-              <span style="color:var(--text-secondary);">字體家族 (免費商用 / 本機 / 自訂)</span>
+              <span style="color:var(--text-secondary);">字體家族 (懸停/滾動即時預覽)</span>
             </div>
-            <select id="selFontFamily" class="dark-select" style="width:100%;margin-bottom:6px;">
-              <optgroup label="免費商用繁體/簡體中文字型 (雲端即時載入)">
-                <option value="'Noto Sans TC', sans-serif">思源黑體 (Noto Sans TC — 免費商用)</option>
-                <option value="'Noto Serif TC', serif">思源宋體 (Noto Serif TC — 免費商用)</option>
-                <option value="'LXGW WenKai TC', cursive">霞鶩文楷繁體 (免費商用手寫楷體)</option>
-                <option value="'Chocolate Classical Sans', sans-serif">朱古力黑體 (免費商用典雅黑體)</option>
-                <option value="'Cactus Classical Serif', serif">仙人掌明體 (免費商用傳統明體)</option>
-                <option value="'Zen Maru Gothic', sans-serif">Zen 圓體 (免費商用日系圓體)</option>
-                <option value="'Dela Gothic One', sans-serif">Dela 超粗黑體 (免費商用海報標題字)</option>
-                <option value="'Potta One', cursive">Potta 趣味 POP 體 (免費商用)</option>
-              </optgroup>
-              <optgroup label="免費商用英數設計字型">
-                <option value="'Montserrat', sans-serif">Montserrat (現代幾何無襯線)</option>
-                <option value="'Playfair Display', serif">Playfair Display (精品雜誌襯線)</option>
-                <option value="'Bebas Neue', sans-serif">Bebas Neue (海報窄高大標題)</option>
-              </optgroup>
-              <optgroup id="optGroupLocalFonts" label="電腦本地已安裝字體">
-                <option value="Microsoft JhengHei, sans-serif">微軟正黑體 (系統內建)</option>
-                <option value="PMingLiU, serif">新細明體 (系統內建)</option>
-                <option value="DFKai-SB, serif">標楷體 (系統內建)</option>
-              </optgroup>
-              <optgroup id="optGroupCustomFonts" label="自訂匯入字體庫 (.ttf / .otf)"></optgroup>
-            </select>
+            <!-- 隱藏狀態同步框 -->
+            <input type="hidden" id="selFontFamily" value="'Noto Sans TC', sans-serif" />
+            <!-- 自訂字體預覽下拉按鈕與選單 -->
+            <button type="button" id="btnFontPicker" class="dark-select" style="width:100%;margin-bottom:6px;text-align:left;display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+              <span id="lblCurrentFont" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">思源黑體 (Noto Sans TC)</span>
+              <span style="font-size:10px;opacity:0.7;">▼</span>
+            </button>
+            <div id="fontDropdownList" style="display:none;position:absolute;left:0;right:0;top:48px;max-height:280px;overflow-y:auto;background:#1e1e1e;border:1px solid #444;border-radius:4px;z-index:999;box-shadow:0 8px 24px rgba(0,0,0,0.6);"></div>
 
             <div style="display:flex;gap:4px;">
               <button class="icon-action-btn" id="btnLoadLocalFonts" style="flex:1;" title="讀取電腦內安裝的所有字型">讀取本機字體</button>
-              <button class="icon-action-btn" id="btnImportFontFile" style="flex:1;" title="匯入 .ttf / .otf 字型檔加入資料庫">+ 匯入字型檔</button>
+              <button class="icon-action-btn" id="btnImportFontFile" style="flex:1;" title="匯入 .ttf / .otf 字型檔永久存入資料庫">+ 匯入字型檔</button>
               <input type="file" id="fontFileInput" accept=".ttf,.otf,.woff,.woff2" style="display:none" />
             </div>
           </div>
@@ -498,6 +483,7 @@
             <div class="input-group"><label>行距</label><input type="number" id="inpLineHeight" value="1.2" min="0.5" max="4" step="0.1" /></div>
           </div>
         </div>
+
         <div class="prop-section">
           <div class="prop-title">段落對齊與書寫方向 (Paragraph)</div>
           <div class="action-grid" style="margin-bottom:6px;">
@@ -508,7 +494,7 @@
           </div>
           <div style="display:flex;gap:4px;">
             <button class="icon-action-btn active-mini" data-writingmode="horizontal-tb" style="flex:1;" title="傳統橫向書寫">橫排文字 (→)</button>
-            <button class="icon-action-btn" data-writingmode="vertical-rl" style="flex:1;" title="繁體中文直式書寫（由上而下）">直排文字 (↓)</button>
+            <button class="icon-action-btn" data-writingmode="vertical-rl" style="flex:1;" title="繁體中文直式書寫（由上而下、英數字正立）">直排文字 (↓)</button>
           </div>
         </div>
 

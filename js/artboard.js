@@ -130,24 +130,38 @@ window.VS.modules.artboard = {
     }
   },
 
-  // 渲染右側工作區域清單（支援收合狀態同步、▲/▼ 調整 01/02 順序、雙擊改名）
+  // 同步「目前畫板」下拉選單與可收合的工作區域順序清單
   renderArtboardList() {
+    const selAb = document.getElementById('selActiveArtboard');
     const listEl = document.getElementById('artboardList');
     const summaryEl = document.getElementById('lblActiveAbSummary');
     const s = this.vs.state;
     const activeAb = this.vs.getActiveArtboard();
-    const activeIdx = s.artboards.findIndex(a => a.id === activeAb.id);
 
+    // 1. 同步「目前畫板」下拉選單
+    if (selAb) {
+      selAb.innerHTML = '';
+      s.artboards.forEach((ab, idx) => {
+        const opt = document.createElement('option');
+        const numStr = String(idx + 1).padStart(2, '0');
+        opt.value = ab.id;
+        opt.textContent = `${numStr} - ${ab.name || `工作區域 ${idx + 1}`}`;
+        if (ab.id === activeAb.id) opt.selected = true;
+        selAb.appendChild(opt);
+      });
+    }
+
+    // 2. 更新收合按鈕狀態
     if (summaryEl) {
-      const numStr = String(activeIdx + 1).padStart(2, '0');
       const arrow = this.isListExpanded ? '▾' : '▸';
-      summaryEl.textContent = `${arrow} 畫板頁序：${numStr} - ${activeAb.name || `工作區域 ${activeIdx + 1}`}`;
+      summaryEl.textContent = `${arrow} 調整畫板頁序 / 重新命名`;
     }
 
     if (!listEl) return;
     listEl.style.display = this.isListExpanded ? 'block' : 'none';
     if (!this.isListExpanded) return;
 
+    // 3. 展開時渲染排序清單
     listEl.innerHTML = '';
     s.artboards.forEach((ab, idx) => {
       const isActive = ab.id === activeAb.id;
@@ -324,6 +338,15 @@ window.VS.modules.artboard = {
   },
 
   bindEvents() {
+    // 監聽「目前畫板」下拉選單切換
+    const selActiveAb = document.getElementById('selActiveArtboard');
+    if (selActiveAb) {
+      selActiveAb.addEventListener('change', (e) => {
+        this.vs.state.activeArtboardId = e.target.value;
+        this.vs.renderAll();
+      });
+    }
+
     document.getElementById('selArtPreset').addEventListener('change', (e) => {
       if (e.target.value !== 'CUSTOM') this.applyPreset(e.target.value);
     });

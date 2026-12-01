@@ -7,30 +7,13 @@ window.VS.modules.align = {
     this.bindEvents();
   },
 
-  // 取得目前物件所屬（或作用中）的工作區域邊界框
+  // 取得目前作用中工作區域的真實座標與尺寸
   getTargetArtboardBounds() {
     const s = this.vs.state;
-    const selBox = this.vs.getSelectionBBox();
-
-    // 若選取物件的中心點落在某個工作區域內，自動對齊該工作區域並同步切換 activeArtboardId
-    if (selBox && Array.isArray(s.artboards) && s.artboards.length > 0) {
-      const cx = selBox.x + selBox.width / 2;
-      const cy = selBox.y + selBox.height / 2;
-      const hostAb = s.artboards.find(ab =>
-        cx >= ab.x && cx <= ab.x + ab.width && cy >= ab.y && cy <= ab.y + ab.height
-      );
-      if (hostAb) {
-        s.activeArtboardId = hostAb.id;
-        return { x: hostAb.x, y: hostAb.y, width: hostAb.width, height: hostAb.height };
-      }
-    }
-
-    // 否則使用目前作用中的工作區域
     if (typeof this.vs.getActiveArtboard === 'function') {
       const ab = this.vs.getActiveArtboard();
       return { x: ab.x, y: ab.y, width: ab.width, height: ab.height };
     }
-
     return { x: 0, y: 0, width: s.artboardW, height: s.artboardH };
   },
 
@@ -40,9 +23,10 @@ window.VS.modules.align = {
       const keyObj = s.shapes.find(item => item.id === s.keyObjectId);
       if (keyObj) return this.vs.getShapeBBox(keyObj);
     }
-    if (this.alignTo === 'selection' || s.selectedIds.length > 1) {
-      if (this.alignTo === 'selection') return this.vs.getSelectionBBox();
+    if (this.alignTo === 'selection') {
+      return this.vs.getSelectionBBox();
     }
+    // 預設 'artboard'：一律對齊目前作用中的工作區域
     return this.getTargetArtboardBounds();
   },
 

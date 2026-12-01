@@ -18,7 +18,7 @@ window.VS.modules.draft = {
     const badge = document.createElement('span');
     badge.id = 'vsDraftBadge';
     badge.textContent = '💾 自動草稿就緒';
-    badge.title = '作品與置入圖片自動儲存於瀏覽器本機，重整或關閉不遺失；點擊可清除草稿';
+    badge.title = '作品、多工作區與置入圖片自動儲存於瀏覽器本機，重整或關閉不遺失；點擊可清除草稿';
     badge.style.cssText = 'font-size:10px;padding:2px 6px;border-radius:4px;background:rgba(16,185,129,0.16);color:#6ee7b7;border:1px solid rgba(16,185,129,0.35);cursor:pointer;margin-left:4px;font-weight:500;';
     badge.addEventListener('click', () => {
       if (confirm('確定要清除本機自動暫存的草稿嗎？（不會影響已匯出的檔案）')) {
@@ -65,8 +65,13 @@ window.VS.modules.draft = {
   async saveNow() {
     try {
       const s = this.vs.state;
+      if (typeof this.vs.getActiveArtboard === 'function') {
+        this.vs.getActiveArtboard();
+      }
       const payload = {
         savedAt: Date.now(),
+        artboards: s.artboards,
+        activeArtboardId: s.activeArtboardId,
         artboardW: s.artboardW,
         artboardH: s.artboardH,
         unit: s.unit,
@@ -91,15 +96,59 @@ window.VS.modules.draft = {
       const req = tx.objectStore(this.STORE_NAME).get(this.DRAFT_KEY);
       req.onsuccess = () => {
         const data = req.result;
-        if (!data || !Array.isArray(data.shapes) || data.shapes.length === 0) return;
+        if (!data) return;
+        const hasShapes = Array.isArray(data.shapes) && data.shapes.length > 0;
+        const hasArtboards = Array.isArray(data.artboards) && data.artboards.length > 0;
+        if (!hasShapes && !hasArtboards) return;
+
         const s = this.vs.state;
-        s.shapes = data.shapes;
+        s.shapes = data.shapes || [];
         s.artboardW = data.artboardW || s.artboardW;
         s.artboardH = data.artboardH || s.artboardH;
         s.unit = data.unit || s.unit;
         s.showBleed = !!data.showBleed;
         if (data.swatches) s.swatches = data.swatches;
         if (data.userGuides) s.userGuides = data.userGuides;
+
+        if (hasArtboards) {
+          s.artboards = data.artboards;
+          s.activeArtboardId = data.activeArtboardId || data.artboards[0].id;
+        } else {
+          // 向下相容舊草稿：重建預設第 1 個工作區，並自動偵測右方懸空物件補回對應工作區
+          const baseW = s.artboardW;
+          const baseH = s.artboardH;
+          s.artboards = [{ id: 'ab_1', name: '工作區域 1', x: 0, y: 0, width: baseW, height: baseH }];
+          s.activeArtboardId = 'ab_1';
+
+          s.shapes.forEach(sh => {
+            const b = this.vs.getShapeBBox(sh);
+            const cx = b.x + b.width / 2;
+            const cy = b.y + b.height / 2;
+            const insideAny = s.artboards.some(ab =>
+              cx >= ab.x - 20 && cx <= ab.x + ab.width + 20 && cy >= ab.y - 20 && cy <= ab.y + ab.height + 20
+            );
+            if (!insideAny) {
+              // 依照橫向間距推算該物件所屬的工作區位置並自動補建
+              const stepX = baseW + 60;
+              const slotIdx = Math.max(1, Math.round(b.x / stepX));
+              const newX = slotIdx * stepX;
+              if (!s.artboards.some(ab => Math.abs(ab.x - newX) < 50)) {
+                s.artboards.push({
+                  id: this.vs.genId('ab'),
+                  name: `工作區域 ${s.artboards.length + 1}`,
+                  x: newX,
+                  y: 0,
+                  width: baseW,
+                  height: baseH
+                });
+              }
+            }
+          });
+        }
+
+        if (typeof this.vs.getActiveArtboard === 'function') {
+          this.vs.getActiveArtboard();
+        }
         s.selectedIds = [];
         this.vs.renderSwatches();
         this.vs.centerArtboard();

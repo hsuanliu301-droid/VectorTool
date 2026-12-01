@@ -216,6 +216,11 @@ window.VS.modules.artboard = {
 
       row.addEventListener('click', () => {
         s.activeArtboardId = ab.id;
+        s.selectedIds = [];
+        s.keyObjectId = null;
+        if (typeof this.vs.focusArtboard === 'function') {
+          this.vs.focusArtboard(ab);
+        }
         this.vs.renderAll();
       });
 
@@ -343,6 +348,12 @@ window.VS.modules.artboard = {
     if (selActiveAb) {
       selActiveAb.addEventListener('change', (e) => {
         this.vs.state.activeArtboardId = e.target.value;
+        this.vs.state.selectedIds = [];
+        this.vs.state.keyObjectId = null;
+        const targetAb = this.vs.getActiveArtboard();
+        if (typeof this.vs.focusArtboard === 'function') {
+          this.vs.focusArtboard(targetAb);
+        }
         this.vs.renderAll();
       });
     }

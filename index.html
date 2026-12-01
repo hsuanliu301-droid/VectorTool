@@ -226,7 +226,7 @@
           <button class="menu-btn primary" id="btnExpandTrace" style="width:100%;justify-content:center;">✨ 展開為可編輯向量路徑</button>
         </div>
 
-        <!-- 2. 工作區域設定 (A4/A3/B4/B5/自訂/多畫板編輯/直橫向/單位/出血) -->
+        <!-- 2. 工作區域設定 (A4/A3/B4/B5/自訂/多畫板排序與重新命名/直橫向/單位/出血) -->
         <div class="prop-section" id="artboardProps">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
             <span class="prop-title" style="margin:0;">工作區域 (<span id="lblArtboardCount">1</span> 個畫板)</span>
@@ -255,6 +255,10 @@
             <button class="icon-action-btn" id="btnDuplicateArtboard" style="flex:1;" title="複製目前工作區（含內部物件）並排在右側">+ 複製工作區</button>
             <button class="icon-action-btn" id="btnDeleteArtboard" style="color:#ff6b6b;" title="刪除目前作用中的工作區">刪除</button>
           </div>
+
+          <!-- 工作區域頁序清單 (可調整 01/02 順序、雙擊重新命名) -->
+          <div id="artboardList" style="max-height:110px;overflow-y:auto;background:#1a1a1a;border:1px solid #333;border-radius:4px;padding:3px;margin-bottom:6px;"></div>
+
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <label class="chk-label"><input type="checkbox" id="chkShowBleed" /> 顯示 3mm 印刷出血線</label>
             <select id="selUnit" class="dark-select" style="width:62px;">
@@ -295,7 +299,6 @@
             </div>
           </div>
 
-          <!-- 純色選擇列 -->
           <div class="color-row" id="solidFillRow">
             <span>填色色碼</span>
             <div class="color-picker-wrap">
@@ -304,7 +307,6 @@
             </div>
           </div>
 
-          <!-- 互動式漸層編輯面板 -->
           <div id="gradientEditorBox" class="grad-editor-box" style="display:none;">
             <div style="display:flex;gap:4px;margin-bottom:6px;">
               <select id="selGradType" class="dark-select" style="flex:1;">
@@ -533,7 +535,7 @@
   <div class="statusbar">
     <span id="statusTool">工具: 選取工具 (V)</span>
     <span id="statusCoords">X: 0, Y: 0</span>
-    <span id="statusHint" style="color:#888;">提示：Shift+O 進入工作區域編輯模式（可拖曳縮放或 Alt+拖曳複製多畫板）；Ctrl+V 貼入圖片</span>
+    <span id="statusHint" style="color:#888;">提示：Alt+滾輪縮放畫布 / Ctrl+滾輪左右橫移畫布；Shift+O 編輯或 Alt+拖曳複製工作區</span>
   </div>
 
   <!-- 多格式匯出視窗 -->
@@ -585,6 +587,8 @@
         <div class="shortcut-row"><span>工作區域工具 (縮放/複製畫板)</span><kbd>Shift + O</kbd></div>
         <div class="shortcut-row"><span>矩形 / 橢圓 / 線段</span><span><kbd>M</kbd> / <kbd>L</kbd> / <kbd>\</kbd></span></div>
         <div class="shortcut-row"><span>文字 / 漸層 / 滴管</span><span><kbd>T</kbd> / <kbd>G</kbd> / <kbd>I</kbd></span></div>
+        <div class="shortcut-row"><span>放大縮小畫布 (Ai 原生滾輪)</span><kbd>Alt + 滾輪</kbd></div>
+        <div class="shortcut-row"><span>左右水平捲動畫布 (Ai 原生滾輪)</span><kbd>Ctrl + 滾輪</kbd></div>
         <div class="shortcut-row"><span>手形平移 / 縮放工具</span><span><kbd>H</kbd> (<kbd>Space</kbd>) / <kbd>Z</kbd></span></div>
         <div class="shortcut-row"><span>Alt + 拖曳物件/畫板</span><kbd>原地複製物件或工作區</kbd></div>
         <div class="shortcut-row"><span>Shift + 拖曳物件</span><kbd>鎖定 X/Y/45° 軸向</kbd></div>
@@ -597,7 +601,6 @@
         <div class="shortcut-row"><span>外框線骨架檢視</span><kbd>Ctrl + Y</kbd></div>
         <div class="shortcut-row"><span>切換填色/筆畫 / 互換</span><span><kbd>X</kbd> / <kbd>Shift + X</kbd></span></div>
         <div class="shortcut-row"><span>預設白底黑框 / 無色</span><span><kbd>D</kbd> / <kbd>/</kbd></span></div>
-        <div class="shortcut-row"><span>雙擊群組或遮罩</span><kbd>進入隔離編輯模式</kbd></div>
       </div>
     </div>
   </div>

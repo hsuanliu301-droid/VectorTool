@@ -717,6 +717,14 @@ window.VS.modules.tools = {
           const hitShape = s.shapes.find(item => item.id === hitId);
           if (!hitShape || hitShape.locked) return;
 
+          // 自動偵測此物件所在的工作區，並將其設為當前作用中工作區
+          const sb = this.vs.getShapeBBox(hitShape);
+          const scx = sb.x + sb.width / 2, scy = sb.y + sb.height / 2;
+          const ownerAb = (s.artboards || []).find(a =>
+            scx >= a.x && scx <= a.x + a.width && scy >= a.y && scy <= a.y + a.height
+          );
+          if (ownerAb) s.activeArtboardId = ownerAb.id;
+
           let groupIds = [hitId];
           if (!s.isolatedGroupId) {
             if (hitShape.groupId) groupIds = s.shapes.filter(item => item.groupId === hitShape.groupId).map(item => item.id);
@@ -757,6 +765,12 @@ window.VS.modules.tools = {
           };
           this.vs.renderAll();
         } else {
+          // 點擊某個工作區的空白底板時，也直接將該工作區切換為「作用中工作區」
+          const clickedAb = [...(s.artboards || [])].reverse().find(a =>
+            pt.x >= a.x && pt.x <= a.x + a.width && pt.y >= a.y && pt.y <= a.y + a.height
+          );
+          if (clickedAb) s.activeArtboardId = clickedAb.id;
+
           if (!e.shiftKey) { s.selectedIds = []; s.keyObjectId = null; }
           this.dragSession = { mode: 'marquee', startPt: pt };
           this.vs.renderAll();

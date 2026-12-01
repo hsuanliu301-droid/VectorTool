@@ -1,8 +1,74 @@
-// ===== 專案存檔 (.vsai) 與多工作區多格式匯出模組 (io.js) =====
+// ===== 專案存檔 (.vsai) 與多工作區勾選多格式匯出模組 (io.js) =====
 window.VS.modules.io = {
   init(vs) {
     this.vs = vs;
+    this.injectExportArtboardPickerUI();
     this.bindEvents();
+  },
+
+  // 動態在匯出視窗內插入「選擇工作區域（勾選 / 全選）」區塊（無需改動 index.html）
+  injectExportArtboardPickerUI() {
+    const confirmBtn = document.getElementById('btnConfirmExport');
+    if (!confirmBtn || document.getElementById('exportArtboardsBox')) return;
+
+    const wrapper = document.createElement('div');
+    wrapper.id = 'exportArtboardsBox';
+    wrapper.style.cssText = 'display:flex;flex-direction:column;gap:6px;background:#1a1a1a;border:1px solid #333;border-radius:4px;padding:8px;';
+
+    wrapper.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:11px;color:#ccc;font-weight:500;">選擇匯出工作區域 (<span id="lblSelectedAbCount">1</span>)</span>
+        <div style="display:flex;gap:4px;">
+          <button type="button" id="btnExportSelectAll" class="icon-action-btn" style="padding:2px 6px;font-size:10px;">全選</button>
+          <button type="button" id="btnExportSelectNone" class="icon-action-btn" style="padding:2px 6px;font-size:10px;">全不選</button>
+        </div>
+      </div>
+      <div id="exportArtboardsChecklist" style="max-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;"></div>
+    `;
+
+    confirmBtn.parentNode.insertBefore(wrapper, confirmBtn);
+
+    document.getElementById('btnExportSelectAll').addEventListener('click', () => {
+      document.querySelectorAll('.chk-export-ab').forEach(chk => { chk.checked = true; });
+      this.updateSelectedAbCount();
+    });
+
+    document.getElementById('btnExportSelectNone').addEventListener('click', () => {
+      document.querySelectorAll('.chk-export-ab').forEach(chk => { chk.checked = false; });
+      this.updateSelectedAbCount();
+    });
+  },
+
+  // 開啟匯出視窗時，重新整理工作區域勾選清單（預設全選）
+  refreshExportArtboardChecklist() {
+    const listEl = document.getElementById('exportArtboardsChecklist');
+    if (!listEl) return;
+    const s = this.vs.state;
+    const artboards = (Array.isArray(s.artboards) && s.artboards.length > 0)
+      ? s.artboards
+      : [this.vs.getActiveArtboard()];
+
+    listEl.innerHTML = '';
+    artboards.forEach((ab, idx) => {
+      const numStr = String(idx + 1).padStart(2, '0');
+      const label = document.createElement('label');
+      label.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:11px;color:#eee;cursor:pointer;padding:2px 4px;border-radius:3px;';
+      label.innerHTML = `
+        <input type="checkbox" class="chk-export-ab" value="${ab.id}" checked />
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${numStr} - ${ab.name || `工作區域 ${idx + 1}`}</span>
+      `;
+      label.querySelector('input').addEventListener('change', () => this.updateSelectedAbCount());
+      listEl.appendChild(label);
+    });
+    this.updateSelectedAbCount();
+  },
+
+  updateSelectedAbCount() {
+    const countEl = document.getElementById('lblSelectedAbCount');
+    if (!countEl) return;
+    const checked = document.querySelectorAll('.chk-export-ab:checked').length;
+    const total = document.querySelectorAll('.chk-export-ab').length;
+    countEl.textContent = `${checked} / ${total}`;
   },
 
   // 1. 儲存為日後可繼續無損編輯的 .vsai 工作檔（完整支援多工作區與頁序）
@@ -119,22 +185,21 @@ window.VS.modules.io = {
     reader.readAsText(file);
   },
 
-  // 將 ArrayBuffer 轉為 Base64 字串（供內嵌 @font-face 使用）
-  arrayBufferToBase64(buffer) {
-    const bytes = new Uint8Array(buffer);
-    const chunkSize = 0x8000;
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
-    }
-    return btoa(binary);
+  // 使用 FileReader 安全將 ArrayBuffer 轉為 Data URL（避免大型字型檔導致堆疊溢位或字元錯誤）
+  bufferToDataUrl(buffer) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(new Blob([buffer], { type: 'font/opentype' }));
+    });
   },
 
-  // 收集作品中使用到的自訂字型與 Google Fonts，組裝成內嵌 <style> 區塊
-  buildEmbeddedFontStyle() {
+  // 非同步收集作品中使用到的自訂/本機字型並轉為內嵌 @font-face CSS（避免外部 @import 阻擋離線 SVG 渲染）
+  async buildEmbeddedFontStyle() {
     const s = this.vs.state;
     const typo = this.vs.modules.typography;
-    if (!typo) return '';
+    if (!typo || !typo.customFontBuffers) return '';
 
     const usedFamilies = new Set();
     s.shapes.forEach(sh => {
@@ -147,31 +212,22 @@ window.VS.modules.io = {
     if (usedFamilies.size === 0) return '';
 
     let cssRules = '';
-    usedFamilies.forEach(family => {
-      // 1. 優先檢查自訂匯入或本機讀取的字型二進位檔 (ArrayBuffer -> Base64 @font-face)
-      const buf = typo.customFontBuffers && typo.customFontBuffers[family];
+    for (const family of usedFamilies) {
+      const buf = typo.customFontBuffers[family];
       if (buf) {
-        const b64 = this.arrayBufferToBase64(buf);
-        cssRules += `@font-face { font-family: "${family}"; src: url("data:font/opentype;base64,${b64}"); }\n`;
-        return;
-      }
-
-      // 2. 檢查是否為內建 Google Fonts 雲端書法/設計字型
-      if (Array.isArray(typo.builtInFontCatalog)) {
-        const found = typo.builtInFontCatalog.find(item => {
-          const itemPrimary = item.value.split(',')[0].replace(/['"]/g, '').trim();
-          return itemPrimary === family && item.slug;
-        });
-        if (found && found.slug) {
-          cssRules += `@import url("https://fonts.googleapis.com/css2?family=${found.slug}&display=swap");\n`;
+        try {
+          const dataUrl = await this.bufferToDataUrl(buf);
+          cssRules += `@font-face { font-family: "${family}"; src: url("${dataUrl}"); }\n`;
+        } catch (err) {
+          console.warn(`字型 ${family} 內嵌轉換略過:`, err);
         }
       }
-    });
+    }
 
     return cssRules ? `<style type="text/css"><![CDATA[\n${cssRules}]]></style>` : '';
   },
 
-  // 4. 針對指定工作區域產生純淨獨立的 SVG 字串 (含漸層、遮罩與內嵌字體)
+  // 4. 針對指定工作區域產生純淨獨立的 SVG 字串
   buildStandaloneSvgForArtboard(artboard, includeBg = false, fontStyleTag = '') {
     const ab = artboard || this.vs.getActiveArtboard();
     const defsClone = this.vs.dom.svgDefs.cloneNode(true);
@@ -179,12 +235,10 @@ window.VS.modules.io = {
     if (gp) gp.remove();
     const artClone = this.vs.dom.artworkLayer.cloneNode(true);
 
-    // 計算該工作區的白底（若有需要）
     const bgRect = includeBg
       ? `<rect x="${ab.x}" y="${ab.y}" width="${ab.width}" height="${ab.height}" fill="#ffffff"/>`
       : '';
 
-    // 利用 viewBox 精準裁切該工作區的座標範圍 (ab.x, ab.y, ab.width, ab.height)
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="${ab.x} ${ab.y} ${ab.width} ${ab.height}" width="${ab.width}" height="${ab.height}">
   <defs>
@@ -196,106 +250,139 @@ window.VS.modules.io = {
 </svg>`;
   },
 
-  // 將單一工作區渲染為高解析度 Canvas（確保內嵌字體載入完成後才繪製）
+  // 將單一工作區渲染為高解析度 Canvas
   renderArtboardToCanvas(artboard, scale, needWhiteBg, fontStyleTag) {
     return new Promise((resolve, reject) => {
       const svgStr = this.buildStandaloneSvgForArtboard(artboard, needWhiteBg, fontStyleTag);
       const img = new Image();
-      img.crossOrigin = 'anonymous';
       const url = URL.createObjectURL(new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' }));
 
-      img.onload = async () => {
-        try {
-          if (img.decode) await img.decode().catch(() => {});
-        } catch (e) {}
-        // 給予極短緩衝讓內嵌 Base64 字體在離線 SVG 中完成字形光柵化
+      img.onload = () => {
         setTimeout(() => {
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(artboard.width * scale);
-          canvas.height = Math.round(artboard.height * scale);
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          URL.revokeObjectURL(url);
-          resolve(canvas);
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(artboard.width * scale);
+            canvas.height = Math.round(artboard.height * scale);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            URL.revokeObjectURL(url);
+            resolve(canvas);
+          } catch (err) {
+            URL.revokeObjectURL(url);
+            reject(err);
+          }
         }, 60);
       };
 
       img.onerror = (err) => {
         URL.revokeObjectURL(url);
-        reject(err);
+        reject(new Error('SVG 影像轉換失敗'));
       };
 
       img.src = url;
     });
   },
 
-  // 5. 多工作區多格式匯出執行器 (SVG / 多頁 PDF / PNG / JPG / WebP)
+  // 5. 多工作區勾選匯出執行器 (SVG / 多頁 PDF / PNG / JPG / WebP)
   async executeExport() {
-    const name = (document.getElementById('inpExportName').value || 'VectorStudio_作品').trim();
-    const fmt = document.getElementById('selExportFormat').value;
-    const scale = parseFloat(document.getElementById('selExportScale').value) || 2;
+    const confirmBtn = document.getElementById('btnConfirmExport');
+    const exModal = document.getElementById('exportModal');
+
+    // 取得使用者勾選的工作區域（依照 01 -> 02 -> 03... 頁序排列）
+    const checkedIds = Array.from(document.querySelectorAll('.chk-export-ab:checked')).map(el => el.value);
     const s = this.vs.state;
-    const artboards = (Array.isArray(s.artboards) && s.artboards.length > 0)
+    const allArtboards = (Array.isArray(s.artboards) && s.artboards.length > 0)
       ? s.artboards
       : [this.vs.getActiveArtboard()];
 
-    const fontStyleTag = this.buildEmbeddedFontStyle();
-
-    // 1. SVG 向量匯出（單畫板直接下載，多畫板依 01, 02... 編號下載）
-    if (fmt === 'svg') {
-      artboards.forEach((ab, idx) => {
-        const svgStr = this.buildStandaloneSvgForArtboard(ab, false, fontStyleTag);
-        const suffix = artboards.length > 1 ? `_${String(idx + 1).padStart(2, '0')}` : '';
-        setTimeout(() => {
-          this.downloadBlob(new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' }), `${name}${suffix}.svg`);
-        }, idx * 180);
-      });
+    const targetArtboards = allArtboards.filter(ab => checkedIds.includes(ab.id));
+    if (targetArtboards.length === 0) {
+      alert('請至少勾選一個要匯出的工作區域！');
       return;
     }
 
-    const needWhiteBg = (fmt === 'jpg' || fmt === 'pdf');
+    const name = (document.getElementById('inpExportName').value || 'VectorStudio_作品').trim();
+    const fmt = document.getElementById('selExportFormat').value;
+    const scale = parseFloat(document.getElementById('selExportScale').value) || 2;
 
-    // 2. 多頁 PDF 匯出（嚴格依照 01 -> 02 -> 03... 工作區頁序生成多頁 PDF）
-    if (fmt === 'pdf') {
-      if (!window.jspdf) {
-        alert('PDF 引擎尚未載入完成。');
+    const origBtnText = confirmBtn ? confirmBtn.textContent : '立即下載匯出檔案';
+    if (confirmBtn) {
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = '⏳ 正在處理字型與匯出中...';
+    }
+
+    try {
+      const fontStyleTag = await this.buildEmbeddedFontStyle();
+
+      // 1. SVG 向量匯出
+      if (fmt === 'svg') {
+        for (let i = 0; i < targetArtboards.length; i++) {
+          const ab = targetArtboards[i];
+          const abIndex = allArtboards.findIndex(a => a.id === ab.id);
+          const svgStr = this.buildStandaloneSvgForArtboard(ab, false, fontStyleTag);
+          const suffix = targetArtboards.length > 1 ? `_${String(abIndex + 1).padStart(2, '0')}` : '';
+          this.downloadBlob(new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' }), `${name}${suffix}.svg`);
+          await new Promise(r => setTimeout(r, 150));
+        }
+        if (exModal) exModal.classList.remove('open');
         return;
       }
-      const { jsPDF } = window.jspdf;
-      const pxToMm = 25.4 / 96;
-      let pdf = null;
 
-      for (let i = 0; i < artboards.length; i++) {
-        const ab = artboards[i];
-        const canvas = await this.renderArtboardToCanvas(ab, scale, needWhiteBg, fontStyleTag);
-        const mmW = ab.width * pxToMm;
-        const mmH = ab.height * pxToMm;
-        const orientation = mmW > mmH ? 'landscape' : 'portrait';
+      const needWhiteBg = (fmt === 'jpg' || fmt === 'pdf');
 
-        if (i === 0) {
-          pdf = new jsPDF({ orientation, unit: 'mm', format: [mmW, mmH] });
-        } else {
-          pdf.addPage([mmW, mmH], orientation);
+      // 2. 多頁 PDF 匯出（依勾選的工作區順序生成多頁 PDF）
+      if (fmt === 'pdf') {
+        if (!window.jspdf) {
+          alert('PDF 引擎 (jsPDF) 尚未載入完成，請檢查網路連線後重試。');
+          return;
         }
-        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, mmW, mmH);
+        const { jsPDF } = window.jspdf;
+        const pxToMm = 25.4 / 96;
+        let pdf = null;
+
+        for (let i = 0; i < targetArtboards.length; i++) {
+          const ab = targetArtboards[i];
+          const canvas = await this.renderArtboardToCanvas(ab, scale, needWhiteBg, fontStyleTag);
+          const mmW = ab.width * pxToMm;
+          const mmH = ab.height * pxToMm;
+          const orientation = mmW > mmH ? 'landscape' : 'portrait';
+
+          if (i === 0) {
+            pdf = new jsPDF({ orientation, unit: 'mm', format: [mmW, mmH] });
+          } else {
+            pdf.addPage([mmW, mmH], orientation);
+          }
+          pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, mmW, mmH);
+        }
+
+        if (pdf) pdf.save(`${name}.pdf`);
+        if (exModal) exModal.classList.remove('open');
+        return;
       }
 
-      if (pdf) pdf.save(`${name}.pdf`);
-      return;
-    }
-
-    // 3. 點陣圖匯出 (PNG / JPG / WebP)：多工作區依序匯出帶編號圖檔
-    const mime = fmt === 'jpg' ? 'image/jpeg' : (fmt === 'webp' ? 'image/webp' : 'image/png');
-    for (let i = 0; i < artboards.length; i++) {
-      const ab = artboards[i];
-      const canvas = await this.renderArtboardToCanvas(ab, scale, needWhiteBg, fontStyleTag);
-      const suffix = artboards.length > 1 ? `_${String(i + 1).padStart(2, '0')}` : '';
-      await new Promise((res) => {
-        canvas.toBlob((blob) => {
-          this.downloadBlob(blob, `${name}${suffix}.${fmt}`);
-          setTimeout(res, 180);
-        }, mime, 0.95);
-      });
+      // 3. 點陣圖匯出 (PNG / JPG / WebP)
+      const mime = fmt === 'jpg' ? 'image/jpeg' : (fmt === 'webp' ? 'image/webp' : 'image/png');
+      for (let i = 0; i < targetArtboards.length; i++) {
+        const ab = targetArtboards[i];
+        const abIndex = allArtboards.findIndex(a => a.id === ab.id);
+        const canvas = await this.renderArtboardToCanvas(ab, scale, needWhiteBg, fontStyleTag);
+        const suffix = targetArtboards.length > 1 ? `_${String(abIndex + 1).padStart(2, '0')}` : '';
+        await new Promise((res) => {
+          canvas.toBlob((blob) => {
+            if (blob) this.downloadBlob(blob, `${name}${suffix}.${fmt}`);
+            setTimeout(res, 180);
+          }, mime, 0.95);
+        });
+      }
+      if (exModal) exModal.classList.remove('open');
+    } catch (err) {
+      console.error('匯出失敗:', err);
+      alert(`匯出過程中發生錯誤：${err.message || err}`);
+    } finally {
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = origBtnText;
+      }
     }
   },
 
@@ -303,7 +390,9 @@ window.VS.modules.io = {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = filename;
+    document.body.appendChild(a);
     a.click();
+    a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   },
 
@@ -339,7 +428,10 @@ window.VS.modules.io = {
     });
 
     const exModal = document.getElementById('exportModal');
-    document.getElementById('btnOpenExport').addEventListener('click', () => exModal.classList.add('open'));
+    document.getElementById('btnOpenExport').addEventListener('click', () => {
+      this.refreshExportArtboardChecklist();
+      exModal.classList.add('open');
+    });
     document.getElementById('btnCloseExport').addEventListener('click', () => exModal.classList.remove('open'));
     exModal.addEventListener('click', (e) => { if (e.target === exModal) exModal.classList.remove('open'); });
 
@@ -349,7 +441,6 @@ window.VS.modules.io = {
 
     document.getElementById('btnConfirmExport').addEventListener('click', () => {
       this.executeExport();
-      exModal.classList.remove('open');
     });
   }
 };

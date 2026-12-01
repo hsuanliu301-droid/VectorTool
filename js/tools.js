@@ -888,7 +888,6 @@ window.VS.modules.tools = {
         ab.x = ds.origAb.x + dx;
         ab.y = ds.origAb.y + dy;
 
-        // 連同工作區內的物件一併移動
         ds.origChildShapes.forEach(orig => {
           const obj = s.shapes.find(item => item.id === orig.id);
           if (!obj) return;
@@ -1156,15 +1155,21 @@ window.VS.modules.tools = {
       this.vs.renderAll();
     });
 
-    // 綁定在整個畫布容器，防止游標偏離導致瀏覽器搶走 Ctrl+滾輪縮放
+    // Adobe Illustrator 原生滾輪規範：
+    // Alt + 滾輪 = 以游標為中心放大縮小；Ctrl + 滾輪 = 左右水平捲動；直接滾輪 = 上下垂直捲動
     const wheelTarget = document.getElementById('canvasContainer') || this.vs.dom.viewport;
     wheelTarget.addEventListener('wheel', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) {
-        e.preventDefault();
-        e.stopPropagation();
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.altKey) {
         this.zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 0.89);
+      } else if (e.ctrlKey || e.metaKey) {
+        // 將垂直滾輪量轉為左右水平平移
+        const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+        s.panX -= delta;
+        this.vs.updateTransform();
       } else {
-        e.preventDefault();
         s.panX -= e.deltaX;
         s.panY -= e.deltaY;
         this.vs.updateTransform();

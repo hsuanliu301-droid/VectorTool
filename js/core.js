@@ -16,8 +16,13 @@ window.VS = {
     zoom: 1,
     panX: 80,
     panY: 40,
-    artboardW: 794,          // 預設 A4 (210mm @ 96dpi)
-    artboardH: 1123,         // 預設 A4 (297mm @ 96dpi)
+    // 多工作區域陣列 (支援新增、拖曳縮放、Alt+複製多畫板)
+    artboards: [
+      { id: 'ab_1', name: '工作區域 1', x: 0, y: 0, width: 794, height: 1123 }
+    ],
+    activeArtboardId: 'ab_1',
+    artboardW: 794,          // 同步作用中工作區寬度（向下相容匯出與對齊模組）
+    artboardH: 1123,         // 同步作用中工作區高度
     unit: 'mm',              // 'mm' | 'px'
     showBleed: false,
     showRulers: true,
@@ -47,9 +52,7 @@ window.VS = {
       svg: document.getElementById('mainSvg'),
       svgDefs: document.getElementById('svgDefs'),
       worldGroup: document.getElementById('worldGroup'),
-      artboardBg: document.getElementById('artboardBg'),
-      artboardGrid: document.getElementById('artboardGrid'),
-      artboardBleed: document.getElementById('artboardBleed'),
+      artboardsLayer: document.getElementById('artboardsLayer'),
       artworkLayer: document.getElementById('artworkLayer'),
       userGuidesLayer: document.getElementById('userGuidesLayer'),
       overlayLayer: document.getElementById('overlayLayer'),
@@ -75,14 +78,42 @@ window.VS = {
     this.bindCoreUI();
   },
 
+  // 取得目前作用中的工作區域物件，並同步 artboardW / artboardH
+  getActiveArtboard() {
+    const s = this.state;
+    if (!s.artboards || s.artboards.length === 0) {
+      s.artboards = [{ id: 'ab_1', name: '工作區域 1', x: 0, y: 0, width: s.artboardW || 794, height: s.artboardH || 1123 }];
+      s.activeArtboardId = 'ab_1';
+    }
+    let ab = s.artboards.find(a => a.id === s.activeArtboardId);
+    if (!ab) {
+      ab = s.artboards[0];
+      s.activeArtboardId = ab.id;
+    }
+    s.artboardW = ab.width;
+    s.artboardH = ab.height;
+    return ab;
+  },
+
   // ===== 座標與視窗轉換 =====
   centerArtboard() {
     const rect = this.dom.viewport.getBoundingClientRect();
     const s = this.state;
-    s.zoom = Math.min((rect.width - 80) / s.artboardW, (rect.height - 60) / s.artboardH, 1);
-    s.zoom = Math.max(0.15, Math.round(s.zoom * 100) / 100);
-    s.panX = Math.round((rect.width - s.artboardW * s.zoom) / 2);
-    s.panY = Math.round((rect.height - s.artboardH * s.zoom) / 2);
+    // 計算所有工作區域的總包圍範圍
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    (s.artboards || []).forEach(ab => {
+      minX = Math.min(minX, ab.x);
+      minY = Math.min(minY, ab.y);
+      maxX = Math.max(maxX, ab.x + ab.width);
+      maxY = Math.max(maxY, ab.y + ab.height);
+    });
+    if (minX === Infinity) { minX = 0; minY = 0; maxX = s.artboardW; maxY = s.artboardH; }
+    const totalW = maxX - minX, totalH = maxY - minY;
+
+    s.zoom = Math.min((rect.width - 80) / totalW, (rect.height - 60) / totalH, 1);
+    s.zoom = Math.max(0.1, Math.round(s.zoom * 100) / 100);
+    s.panX = Math.round((rect.width - totalW * s.zoom) / 2 - minX * s.zoom);
+    s.panY = Math.round((rect.height - totalH * s.zoom) / 2 - minY * s.zoom);
     this.updateTransform();
   },
 
@@ -104,8 +135,11 @@ window.VS = {
   // ===== 歷史紀錄 (Undo / Redo) =====
   pushHistory() {
     const s = this.state;
+    this.getActiveArtboard();
     const snap = JSON.stringify({
       shapes: s.shapes,
+      artboards: s.artboards,
+      activeArtboardId: s.activeArtboardId,
       artboardW: s.artboardW,
       artboardH: s.artboardH
     });
@@ -136,9 +170,15 @@ window.VS = {
   restoreSnapshot(snapStr) {
     const data = JSON.parse(snapStr);
     const s = this.state;
-    s.shapes = data.shapes;
-    s.artboardW = data.artboardW;
-    s.artboardH = data.artboardH;
+    s.shapes = data.shapes || [];
+    if (data.artboards && data.artboards.length > 0) {
+      s.artboards = data.artboards;
+      s.activeArtboardId = data.activeArtboardId || data.artboards[0].id;
+    } else {
+      s.artboards = [{ id: 'ab_1', name: '工作區域 1', x: 0, y: 0, width: data.artboardW || 794, height: data.artboardH || 1123 }];
+      s.activeArtboardId = 'ab_1';
+    }
+    this.getActiveArtboard();
     s.selectedIds = s.selectedIds.filter(id => s.shapes.some(item => item.id === id));
     s.penPath = null;
     this.renderAll();
@@ -234,26 +274,91 @@ window.VS = {
     return pts.join(' ');
   },
 
-  // ===== 總渲染引擎 (含漸層 Defs、剪裁遮罩、外框模式 Ctrl+Y、隔離模式) =====
+  // ===== 渲染多個工作區域畫板 =====
+  renderArtboards() {
+    const layer = this.dom.artboardsLayer;
+    if (!layer) return;
+    layer.innerHTML = '';
+    const s = this.state;
+    const activeAb = this.getActiveArtboard();
+    const bleedPx = 11.34;
+    const invZ = 1 / s.zoom;
+
+    s.artboards.forEach((ab, idx) => {
+      const isActive = ab.id === activeAb.id;
+
+      // 1. 白色畫板背景
+      const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      bg.setAttribute('x', ab.x);
+      bg.setAttribute('y', ab.y);
+      bg.setAttribute('width', ab.width);
+      bg.setAttribute('height', ab.height);
+      bg.setAttribute('fill', '#ffffff');
+      bg.dataset.artboardId = ab.id;
+      layer.appendChild(bg);
+
+      // 2. 輔助網格
+      const grid = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      grid.setAttribute('x', ab.x);
+      grid.setAttribute('y', ab.y);
+      grid.setAttribute('width', ab.width);
+      grid.setAttribute('height', ab.height);
+      grid.setAttribute('fill', 'url(#gridPattern)');
+      grid.setAttribute('opacity', '0.65');
+      grid.setAttribute('pointer-events', 'none');
+      layer.appendChild(grid);
+
+      // 3. 3mm 印刷出血線
+      if (s.showBleed) {
+        const bleed = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        bleed.setAttribute('x', ab.x - bleedPx);
+        bleed.setAttribute('y', ab.y - bleedPx);
+        bleed.setAttribute('width', ab.width + bleedPx * 2);
+        bleed.setAttribute('height', ab.height + bleedPx * 2);
+        bleed.setAttribute('fill', 'none');
+        bleed.setAttribute('stroke', '#ff3b30');
+        bleed.setAttribute('stroke-width', 1 * invZ);
+        bleed.setAttribute('stroke-dasharray', `${4 * invZ} ${3 * invZ}`);
+        bleed.setAttribute('pointer-events', 'none');
+        layer.appendChild(bleed);
+      }
+
+      // 4. 多畫板或編輯模式下的畫板邊框與編號標籤
+      if (s.artboards.length > 1 || s.tool === 'artboard') {
+        const border = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        border.setAttribute('x', ab.x);
+        border.setAttribute('y', ab.y);
+        border.setAttribute('width', ab.width);
+        border.setAttribute('height', ab.height);
+        border.setAttribute('fill', 'none');
+        border.setAttribute('stroke', isActive ? '#2680eb' : '#666666');
+        border.setAttribute('stroke-width', (isActive ? 2 : 1) * invZ);
+        border.setAttribute('pointer-events', 'none');
+        layer.appendChild(border);
+
+        const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        label.setAttribute('x', ab.x);
+        label.setAttribute('y', ab.y - 6 * invZ);
+        label.setAttribute('font-size', 11 * invZ);
+        label.setAttribute('font-family', 'sans-serif');
+        label.setAttribute('fill', isActive ? '#4da3ff' : '#999999');
+        label.setAttribute('pointer-events', 'none');
+        label.textContent = `0${idx + 1} - ${ab.name || `工作區域 ${idx + 1}`}`;
+        layer.appendChild(label);
+      }
+    });
+  },
+
+  // ===== 總渲染引擎 =====
   renderAll() {
     const s = this.state;
-    this.dom.artboardBg.setAttribute('width', s.artboardW);
-    this.dom.artboardBg.setAttribute('height', s.artboardH);
-    this.dom.artboardGrid.setAttribute('width', s.artboardW);
-    this.dom.artboardGrid.setAttribute('height', s.artboardH);
-
-    // 3mm 印刷出血線 (3mm ≈ 11.34px @ 96dpi)
-    const bleedPx = 11.34;
-    this.dom.artboardBleed.setAttribute('x', -bleedPx);
-    this.dom.artboardBleed.setAttribute('y', -bleedPx);
-    this.dom.artboardBleed.setAttribute('width', s.artboardW + bleedPx * 2);
-    this.dom.artboardBleed.setAttribute('height', s.artboardH + bleedPx * 2);
-    this.dom.artboardBleed.setAttribute('opacity', s.showBleed ? '1' : '0');
+    this.getActiveArtboard();
 
     // 更新隔離模式橫幅
     const isoBanner = document.getElementById('isolationBanner');
     if (isoBanner) isoBanner.style.display = s.isolatedGroupId ? 'flex' : 'none';
 
+    this.renderArtboards();
     this.renderArtwork();
     if (this.modules.tools) this.modules.tools.renderOverlays();
     if (this.modules.artboard) this.modules.artboard.renderUserGuides();
@@ -309,7 +414,6 @@ window.VS = {
       el.setAttribute('font-family', s.fontFamily || "'Noto Sans TC', sans-serif");
 
       if (s.pathRefId) {
-        // 沿著路徑排列文字 (Type on a Path)
         if (s.letterSpacing) el.setAttribute('letter-spacing', `${s.letterSpacing}px`);
         if (s.textAnchor) el.setAttribute('text-anchor', s.textAnchor);
         const tp = document.createElementNS('http://www.w3.org/2000/svg', 'textPath');
@@ -318,7 +422,6 @@ window.VS = {
         tp.textContent = s.text || '路徑文字';
         el.appendChild(tp);
       } else if (s.writingMode === 'vertical-rl') {
-        // 直排模式：改用 <tspan> 逐字置中並強制固定垂直行進距，徹底避免缺少 vmtx 表導致中文字重疊
         el.setAttribute('x', s.x);
         el.setAttribute('y', s.y);
         el.setAttribute('text-anchor', 'middle');
@@ -343,7 +446,6 @@ window.VS = {
     if (!el) return null;
     el.dataset.id = s.id;
 
-    // 處理漸層填色定義
     let fillVal = s.fill || 'none';
     if (s.gradient && !isOutlineMode && this.modules.gradient) {
       const gradId = this.modules.gradient.ensureGradientDef(s);
@@ -363,7 +465,6 @@ window.VS = {
         el.setAttribute('stroke-linejoin', 'round');
         if (s.dashed) el.setAttribute('stroke-dasharray', `${(s.strokeWidth || 2) * 3} ${(s.strokeWidth || 2) * 2}`);
       }
-      // 隔離模式淡化外部物件
       const baseOp = s.opacity ?? 1;
       const isoDim = (this.state.isolatedGroupId && s.groupId !== this.state.isolatedGroupId && s.clipGroupId !== this.state.isolatedGroupId) ? 0.22 : 1;
       el.setAttribute('opacity', baseOp * isoDim);
@@ -661,7 +762,6 @@ window.VS = {
     document.getElementById('btnZoomOut').addEventListener('click', () => { this.state.zoom = Math.max(0.1, this.state.zoom * 0.8); this.updateTransform(); });
     document.getElementById('btnZoomFit').addEventListener('click', () => this.centerArtboard());
 
-    // 填色顏色選擇器
     const inpFill = document.getElementById('inpFillColor');
     if (inpFill) {
       inpFill.addEventListener('input', (e) => {
@@ -674,7 +774,6 @@ window.VS = {
       });
     }
 
-    // 筆畫顏色選擇器
     const inpStroke = document.getElementById('inpStrokeColor');
     if (inpStroke) {
       inpStroke.addEventListener('input', (e) => {

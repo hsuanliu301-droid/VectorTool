@@ -1,4 +1,4 @@
-// ===== 繪圖工具、即時圓角小圓點、形狀建立程式與路徑管理員 (tools.js) =====
+// ===== 繪圖工具、工作區域編輯、即時圓角小圓點、形狀建立程式與路徑管理員 (tools.js) =====
 window.VS.modules.tools = {
   dragSession: null,
   hoverPt: null,
@@ -24,13 +24,14 @@ window.VS.modules.tools = {
       pencil: '鉛筆工具 (N)', shapebuilder: '形狀建立程式 (Shift+M)',
       line: '線段工具 (\\)', rect: '矩形工具 (M)', ellipse: '橢圓工具 (L)',
       star: '星形工具', text: '文字工具 (T)', gradient: '漸層工具 (G)',
-      eyedropper: '滴管工具 (I)', hand: '手形工具 (H)', zoom: '縮放工具 (Z)'
+      eyedropper: '滴管工具 (I)', artboard: '工作區域工具 (Shift+O) — 拖曳縮放或 Alt+拖曳複製畫板',
+      hand: '手形工具 (H)', zoom: '縮放工具 (Z)'
     };
     document.getElementById('statusTool').textContent = `工具: ${names[toolName] || toolName}`;
-    this.renderOverlays();
+    this.vs.renderAll();
   },
 
-  // 將基本幾何轉為可編輯貝茲路徑 (供直接選取 A、圓角小圓點、路徑管理員使用)
+  // 將基本幾何轉為可編輯貝茲路徑
   convertShapeToPath(s) {
     if (s.type === 'path') return s;
     const pts = [];
@@ -64,7 +65,6 @@ window.VS.modules.tools = {
     return s;
   },
 
-  // 計算尖角錨點的內角平分線位置 (供即時圓角小圓點使用)
   getCornerBisector(points, idx, closed) {
     const n = points.length;
     if (n < 3 && !closed) return null;
@@ -93,7 +93,6 @@ window.VS.modules.tools = {
     return { bx, by, u1x, u1y, u2x, u2y, halfAngle, maxRadius };
   },
 
-  // 執行尖角導圓角：將單一尖角拆分為兩個帶貝茲弧線的平滑錨點
   applyCornerRadiusToPoint(shape, idx, radius) {
     const info = this.getCornerBisector(shape.points, idx, shape.closed);
     if (!info || radius < 1) return;
@@ -117,7 +116,7 @@ window.VS.modules.tools = {
     shape.points.splice(idx, 1, pStart, pEnd);
   },
 
-  // ===== 渲染互動覆蓋層 (選取框 / 錨點 / 貝茲桿 / 即時圓角小圓點 / 鋼筆預覽線) =====
+  // ===== 渲染互動覆蓋層 (工作區域控制點 / 選取框 / 錨點 / 貝茲桿 / 圓角小圓點) =====
   renderOverlays() {
     const layer = this.vs.dom.overlayLayer;
     layer.innerHTML = '';
@@ -125,7 +124,41 @@ window.VS.modules.tools = {
     const invZ = 1 / s.zoom;
     const activeTool = s.ctrlTempSelect ? 'select' : s.tool;
 
-    // 1. 鋼筆路徑與即時預覽線 (Rubber Band)
+    // 0. 工作區域編輯模式 (Shift + O)：顯示作用中工作區的虛線邊框與 8 個縮放控制點
+    if (activeTool === 'artboard') {
+      const ab = this.vs.getActiveArtboard();
+      const box = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      box.setAttribute('x', ab.x); box.setAttribute('y', ab.y);
+      box.setAttribute('width', ab.width); box.setAttribute('height', ab.height);
+      box.setAttribute('fill', 'rgba(38, 128, 235, 0.04)');
+      box.setAttribute('stroke', '#2680eb');
+      box.setAttribute('stroke-width', 2 * invZ);
+      box.setAttribute('stroke-dasharray', `${6 * invZ} ${4 * invZ}`);
+      box.setAttribute('pointer-events', 'none');
+      layer.appendChild(box);
+
+      const handles = [
+        { name: 'nw', x: ab.x, y: ab.y }, { name: 'n', x: ab.x + ab.width / 2, y: ab.y },
+        { name: 'ne', x: ab.x + ab.width, y: ab.y }, { name: 'e', x: ab.x + ab.width, y: ab.y + ab.height / 2 },
+        { name: 'se', x: ab.x + ab.width, y: ab.y + ab.height }, { name: 's', x: ab.x + ab.width / 2, y: ab.y + ab.height },
+        { name: 'sw', x: ab.x, y: ab.y + ab.height }, { name: 'w', x: ab.x, y: ab.y + ab.height / 2 }
+      ];
+      const hs = 9 * invZ;
+      handles.forEach(h => {
+        const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r.setAttribute('x', h.x - hs / 2); r.setAttribute('y', h.y - hs / 2);
+        r.setAttribute('width', hs); r.setAttribute('height', hs);
+        r.setAttribute('fill', '#ffffff');
+        r.setAttribute('stroke', '#2680eb');
+        r.setAttribute('stroke-width', 1.6 * invZ);
+        r.style.cursor = `${h.name}-resize`;
+        r.dataset.abHandle = h.name;
+        layer.appendChild(r);
+      });
+      return;
+    }
+
+    // 1. 鋼筆路徑與即時預覽線
     if (activeTool === 'pen' && s.penPath && s.penPath.points.length > 0) {
       const pts = s.penPath.points;
       const preview = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -292,7 +325,6 @@ window.VS.modules.tools = {
     });
   },
 
-  // ===== 智慧參考線吸附 =====
   computeSmartGuides(movingBBox, excludeIds) {
     const layer = this.vs.dom.guidesLayer;
     layer.innerHTML = '';
@@ -300,8 +332,14 @@ window.VS.modules.tools = {
     if (!s.smartGuides) return { dx: 0, dy: 0 };
 
     const thresh = 6 / s.zoom;
-    const targetsX = [0, s.artboardW / 2, s.artboardW, ...s.userGuides.filter(g => g.axis === 'x').map(g => g.pos)];
-    const targetsY = [0, s.artboardH / 2, s.artboardH, ...s.userGuides.filter(g => g.axis === 'y').map(g => g.pos)];
+    const targetsX = [...s.userGuides.filter(g => g.axis === 'x').map(g => g.pos)];
+    const targetsY = [...s.userGuides.filter(g => g.axis === 'y').map(g => g.pos)];
+
+    // 納入所有工作區域的邊緣與中心線供智慧吸附
+    (s.artboards || []).forEach(ab => {
+      targetsX.push(ab.x, ab.x + ab.width / 2, ab.x + ab.width);
+      targetsY.push(ab.y, ab.y + ab.height / 2, ab.y + ab.height);
+    });
 
     s.shapes.forEach(item => {
       if (excludeIds.includes(item.id) || !item.visible) return;
@@ -326,22 +364,21 @@ window.VS.modules.tools = {
     const invZ = 1 / s.zoom;
     if (guideX !== null) {
       const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      l.setAttribute('x1', guideX); l.setAttribute('y1', -500);
-      l.setAttribute('x2', guideX); l.setAttribute('y2', s.artboardH + 500);
+      l.setAttribute('x1', guideX); l.setAttribute('y1', -2000);
+      l.setAttribute('x2', guideX); l.setAttribute('y2', 4000);
       l.setAttribute('class', 'smart-guide'); l.setAttribute('stroke-width', 1 * invZ);
       layer.appendChild(l);
     }
     if (guideY !== null) {
       const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      l.setAttribute('x1', -500); l.setAttribute('y1', guideY);
-      l.setAttribute('x2', s.artboardW + 500); l.setAttribute('y2', guideY);
+      l.setAttribute('x1', -2000); l.setAttribute('y1', guideY);
+      l.setAttribute('x2', 4000); l.setAttribute('y2', guideY);
       l.setAttribute('class', 'smart-guide'); l.setAttribute('stroke-width', 1 * invZ);
       layer.appendChild(l);
     }
     return { dx: bestDx, dy: bestDy };
   },
 
-  // ===== Paper.js 路徑管理員 (聯集 / 減去上層 / 交集 / 差集) =====
   applyPathfinder(op) {
     const s = this.vs.state;
     if (s.selectedIds.length < 2) {
@@ -397,7 +434,6 @@ window.VS.modules.tools = {
     this.vs.renderAll();
   },
 
-  // 筆畫轉外框 (Outline Stroke)
   outlineStrokeSelected() {
     const s = this.vs.state;
     let changed = false;
@@ -425,7 +461,6 @@ window.VS.modules.tools = {
     if (changed) { this.vs.pushHistory(); this.vs.renderAll(); }
   },
 
-  // 鏡射翻轉 (Flip Horizontal / Vertical)
   flipSelected(axis) {
     const bbox = this.vs.getSelectionBBox();
     if (!bbox) return;
@@ -452,7 +487,6 @@ window.VS.modules.tools = {
     this.vs.renderAll();
   },
 
-  // Ctrl + D 再次變形/複製
   duplicateLastTransform() {
     const s = this.vs.state;
     if (!s.lastTransform || s.selectedIds.length === 0) return;
@@ -492,7 +526,6 @@ window.VS.modules.tools = {
     const svg = this.vs.dom.svg;
     const s = this.vs.state;
 
-    // 雙擊群組/遮罩進入隔離編輯模式，雙擊空白處退出
     svg.addEventListener('dblclick', (e) => {
       const hitId = this.findTopShapeAt(e.target);
       if (hitId) {
@@ -522,12 +555,77 @@ window.VS.modules.tools = {
         return;
       }
 
+      // ===== 工作區域工具 (Shift + O)：縮放大小 / 移動 / Alt+拖曳複製 / 框選新建 =====
+      if (activeTool === 'artboard') {
+        const ab = this.vs.getActiveArtboard();
+
+        // 1. 拖曳工作區的 8 個控制點改變大小
+        if (e.target.dataset.abHandle) {
+          this.dragSession = {
+            mode: 'resizeArtboard',
+            handle: e.target.dataset.abHandle,
+            abId: ab.id,
+            origAb: { ...ab }
+          };
+          return;
+        }
+
+        // 2. 檢查滑鼠是否點擊在某個工作區域內
+        const hitAb = [...s.artboards].reverse().find(a =>
+          pt.x >= a.x && pt.x <= a.x + a.width && pt.y >= a.y && pt.y <= a.y + a.height
+        );
+
+        if (hitAb) {
+          s.activeArtboardId = hitAb.id;
+          let targetAb = hitAb;
+          let childShapes = s.shapes.filter(sh => {
+            const b = this.vs.getShapeBBox(sh);
+            const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+            return cx >= hitAb.x && cx <= hitAb.x + hitAb.width && cy >= hitAb.y && cy <= hitAb.y + hitAb.height;
+          });
+
+          // Alt + 拖曳：原地複製整個工作區（包含內部物件）
+          if (e.altKey && this.vs.modules.artboard) {
+            targetAb = this.vs.modules.artboard.duplicateArtboard(hitAb, hitAb.x, hitAb.y, true);
+            childShapes = s.shapes.filter(sh => s.selectedIds.includes(sh.id));
+          }
+
+          this.dragSession = {
+            mode: 'moveArtboard',
+            abId: targetAb.id,
+            startPt: pt,
+            origAb: { ...targetAb },
+            origChildShapes: JSON.parse(JSON.stringify(childShapes)),
+            moved: false
+          };
+          this.vs.renderAll();
+        } else {
+          // 3. 在空白畫布區域框選拉出一個全新的工作區域
+          const newAb = {
+            id: this.vs.genId('ab'),
+            name: `工作區域 ${s.artboards.length + 1}`,
+            x: Math.round(pt.x),
+            y: Math.round(pt.y),
+            width: 10,
+            height: 10
+          };
+          s.artboards.push(newAb);
+          s.activeArtboardId = newAb.id;
+          this.dragSession = {
+            mode: 'createArtboard',
+            abId: newAb.id,
+            startPt: pt
+          };
+          this.vs.renderAll();
+        }
+        return;
+      }
+
       if (activeTool === 'gradient' && this.vs.modules.gradient) {
         this.vs.modules.gradient.onCanvasMouseDown(pt);
         return;
       }
 
-      // 形狀建立程式工具 (Shift + M)
       if (activeTool === 'shapebuilder') {
         const hitId = this.findTopShapeAt(e.target);
         if (hitId && e.altKey) {
@@ -559,7 +657,6 @@ window.VS.modules.tools = {
         return;
       }
 
-      // 直接選取工具 (A)
       if (activeTool === 'direct') {
         if (e.target.dataset.cornerShape) {
           this.dragSession = {
@@ -609,7 +706,6 @@ window.VS.modules.tools = {
         return;
       }
 
-      // 選取工具 (V)
       if (activeTool === 'select') {
         if (e.target.dataset.handle) {
           this.dragSession = {
@@ -672,7 +768,6 @@ window.VS.modules.tools = {
         return;
       }
 
-      // 鋼筆工具 (P)
       if (activeTool === 'pen') {
         if (!s.penPath) {
           s.penPath = { points: [{ x: pt.x, y: pt.y }] };
@@ -696,7 +791,6 @@ window.VS.modules.tools = {
         return;
       }
 
-      // 鉛筆工具 (N)
       if (activeTool === 'pencil') {
         const newPath = {
           id: this.vs.genId('path'), type: 'path', name: `手繪路徑 ${this.vs.idCounter}`,
@@ -711,14 +805,12 @@ window.VS.modules.tools = {
         return;
       }
 
-      // 文字工具 (T)
       if (activeTool === 'text' && this.vs.modules.typography) {
         const hitId = this.findTopShapeAt(e.target);
         this.vs.modules.typography.createTextAt(pt, hitId);
         return;
       }
 
-      // 幾何建立工具 (rect / ellipse / star / line)
       if (['rect', 'ellipse', 'star', 'line'].includes(activeTool)) {
         const shape = {
           id: this.vs.genId(activeTool), type: activeTool,
@@ -752,6 +844,86 @@ window.VS.modules.tools = {
         s.panX = ds.px + (e.clientX - ds.sx);
         s.panY = ds.py + (e.clientY - ds.sy);
         this.vs.updateTransform();
+        return;
+      }
+
+      // ===== 工作區域拖曳縮放 / 移動 / 建立 =====
+      if (ds.mode === 'resizeArtboard') {
+        const ab = s.artboards.find(a => a.id === ds.abId);
+        if (!ab) return;
+        const oa = ds.origAb;
+        let nx = oa.x, ny = oa.y, nw = oa.width, nh = oa.height;
+        if (ds.handle.includes('e')) nw = Math.max(40, Math.round(pt.x - oa.x));
+        if (ds.handle.includes('s')) nh = Math.max(40, Math.round(pt.y - oa.y));
+        if (ds.handle.includes('w')) {
+          const r = oa.x + oa.width;
+          nx = Math.min(Math.round(pt.x), r - 40);
+          nw = r - nx;
+        }
+        if (ds.handle.includes('n')) {
+          const b = oa.y + oa.height;
+          ny = Math.min(Math.round(pt.y), b - 40);
+          nh = b - ny;
+        }
+        if (e.shiftKey && oa.width > 0 && oa.height > 0) {
+          const ratio = oa.width / oa.height;
+          if (nw / nh > ratio) nw = Math.round(nh * ratio); else nh = Math.round(nw / ratio);
+        }
+        ab.x = nx; ab.y = ny; ab.width = nw; ab.height = nh;
+        s.artboardW = nw; s.artboardH = nh;
+        this.vs.renderArtboards();
+        this.renderOverlays();
+        if (this.vs.modules.artboard) this.vs.modules.artboard.syncUI();
+        return;
+      }
+
+      if (ds.mode === 'moveArtboard') {
+        const ab = s.artboards.find(a => a.id === ds.abId);
+        if (!ab) return;
+        let dx = Math.round(pt.x - ds.startPt.x);
+        let dy = Math.round(pt.y - ds.startPt.y);
+        if (e.shiftKey) {
+          if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0;
+        }
+        ab.x = ds.origAb.x + dx;
+        ab.y = ds.origAb.y + dy;
+
+        // 連同工作區內的物件一併移動
+        ds.origChildShapes.forEach(orig => {
+          const obj = s.shapes.find(item => item.id === orig.id);
+          if (!obj) return;
+          if (obj.type === 'line') {
+            obj.x1 = orig.x1 + dx; obj.y1 = orig.y1 + dy; obj.x2 = orig.x2 + dx; obj.y2 = orig.y2 + dy;
+          } else if (obj.type === 'path' && orig.points) {
+            obj.points = orig.points.map(p => ({
+              x: p.x + dx, y: p.y + dy,
+              inX: p.inX !== undefined ? p.inX + dx : undefined, inY: p.inY !== undefined ? p.inY + dy : undefined,
+              outX: p.outX !== undefined ? p.outX + dx : undefined, outY: p.outY !== undefined ? p.outY + dy : undefined
+            }));
+          } else {
+            obj.x = orig.x + dx; obj.y = orig.y + dy;
+          }
+        });
+        ds.moved = true;
+        this.vs.renderArtboards();
+        this.vs.renderArtwork();
+        this.renderOverlays();
+        return;
+      }
+
+      if (ds.mode === 'createArtboard') {
+        const ab = s.artboards.find(a => a.id === ds.abId);
+        if (!ab) return;
+        let w = Math.abs(pt.x - ds.startPt.x), h = Math.abs(pt.y - ds.startPt.y);
+        if (e.shiftKey) { const side = Math.max(w, h); w = side; h = side; }
+        ab.x = Math.round(pt.x < ds.startPt.x ? ds.startPt.x - w : ds.startPt.x);
+        ab.y = Math.round(pt.y < ds.startPt.y ? ds.startPt.y - h : ds.startPt.y);
+        ab.width = Math.max(40, Math.round(w));
+        ab.height = Math.max(40, Math.round(h));
+        s.artboardW = ab.width; s.artboardH = ab.height;
+        this.vs.renderArtboards();
+        this.renderOverlays();
+        if (this.vs.modules.artboard) this.vs.modules.artboard.syncUI();
         return;
       }
 
@@ -934,7 +1106,18 @@ window.VS.modules.tools = {
       const ds = this.dragSession;
       this.vs.dom.guidesLayer.innerHTML = '';
 
-      if (ds.mode === 'move' && ds.moved) {
+      if (ds.mode === 'resizeArtboard' || (ds.mode === 'moveArtboard' && ds.moved)) {
+        document.getElementById('selArtPreset').value = 'CUSTOM';
+        this.vs.pushHistory();
+      } else if (ds.mode === 'createArtboard') {
+        const ab = this.vs.state.artboards.find(a => a.id === ds.abId);
+        if (ab && ab.width < 45 && ab.height < 45 && this.vs.state.artboards.length > 1) {
+          this.vs.state.artboards = this.vs.state.artboards.filter(a => a.id !== ds.abId);
+          this.vs.state.activeArtboardId = this.vs.state.artboards[0].id;
+        } else {
+          this.vs.pushHistory();
+        }
+      } else if (ds.mode === 'move' && ds.moved) {
         this.vs.state.lastTransform = { dx: ds.lastDx || 0, dy: ds.lastDy || 0 };
         this.vs.pushHistory();
       } else if (ds.mode === 'marquee' && ds.rect) {
@@ -947,7 +1130,6 @@ window.VS.modules.tools = {
         this.vs.state.selectedIds = Array.from(new Set([...this.vs.state.selectedIds, ...hits]));
       } else if (ds.mode === 'createShape') {
         const obj = this.vs.state.shapes.find(item => item.id === ds.shapeId);
-        // 過濾誤點擊產生的極小形狀（寬高皆小於 3px 或線段長度小於 3px）
         const isTooSmall = obj && (
           obj.type === 'line'
             ? Math.hypot(obj.x2 - obj.x1, obj.y2 - obj.y1) < 3
@@ -961,7 +1143,6 @@ window.VS.modules.tools = {
         }
       } else if (ds.mode === 'pencilDraw') {
         const obj = this.vs.state.shapes.find(item => item.id === ds.shapeId);
-        // 過濾鉛筆工具單純點擊產生的單點黑點
         if (obj && (!obj.points || obj.points.length < 2)) {
           this.vs.state.shapes = this.vs.state.shapes.filter(item => item.id !== ds.shapeId);
           this.vs.state.selectedIds = [];
@@ -975,7 +1156,7 @@ window.VS.modules.tools = {
       this.vs.renderAll();
     });
 
-    // 綁定在整個畫布容器（含尺標與視口），防止游標偏離導致瀏覽器搶走 Ctrl+滾輪縮放
+    // 綁定在整個畫布容器，防止游標偏離導致瀏覽器搶走 Ctrl+滾輪縮放
     const wheelTarget = document.getElementById('canvasContainer') || this.vs.dom.viewport;
     wheelTarget.addEventListener('wheel', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) {
@@ -1043,7 +1224,6 @@ window.VS.modules.tools = {
     document.getElementById('btnOutlineStroke').addEventListener('click', () => this.outlineStrokeSelected());
     document.getElementById('btnDupRepeat').addEventListener('click', () => this.duplicateLastTransform());
 
-    // 數值輸入變形
     ['inpX', 'inpY', 'inpW', 'inpH', 'inpRot', 'inpRx'].forEach(id => {
       document.getElementById(id).addEventListener('change', (e) => {
         const s = this.vs.state;

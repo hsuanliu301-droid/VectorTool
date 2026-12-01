@@ -204,9 +204,9 @@
         <div class="panel-tab" data-tab="layers">圖層/色票</div>
       </div>
 
-      <!-- 頁籤 1：屬性 (工作區 / 變形 / 漸層與外觀 / 影像描圖) -->
+      <!-- 頁籤 1：屬性 -->
       <div class="panel-content active" id="tab-properties">
-        <!-- 1. 影像描圖面板 (僅在選取點陣圖片時顯示) -->
+        <!-- 1. 影像描圖面板 -->
         <div class="prop-section highlight-box" id="imageTraceProps" style="display:none;">
           <div class="prop-title" style="color:#ff9a00;">🖼️ 影像描圖 (點陣轉向量)</div>
           <p class="hint-text">目前為嵌入點陣原圖（可直接裁切遮罩或保持原圖匯出），若需編輯向量節點請點擊下方轉換：</p>
@@ -226,12 +226,21 @@
           <button class="menu-btn primary" id="btnExpandTrace" style="width:100%;justify-content:center;">✨ 展開為可編輯向量路徑</button>
         </div>
 
-        <!-- 2. 工作區域設定 (A4/A3/B4/B5/自訂/多畫板排序與重新命名/直橫向/單位/出血) -->
+        <!-- 2. 工作區域設定 (直接下拉切換編輯目標畫板 + 可收合頁序清單) -->
         <div class="prop-section" id="artboardProps">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
             <span class="prop-title" style="margin:0;">工作區域 (<span id="lblArtboardCount">1</span> 個畫板)</span>
             <button class="icon-action-btn" id="btnEditArtboards" title="切換工作區域編輯模式 (Shift+O)：可用滑鼠拖曳縮放或 Alt+拖曳複製">✂️ 編輯畫板</button>
           </div>
+
+          <!-- 直接下拉選擇目前要編輯/對齊的作用中工作區 -->
+          <div class="input-group" style="margin-bottom:6px;">
+            <label style="min-width:52px;">目前畫板</label>
+            <select id="selActiveArtboard" class="dark-select" title="選擇目前要編輯、對齊或修改尺寸的作用中工作區">
+              <option value="ab_1">01 - 工作區域 1</option>
+            </select>
+          </div>
+
           <div style="display:flex;gap:4px;margin-bottom:6px;">
             <select id="selArtPreset" class="dark-select" style="flex:1;">
               <option value="A4" selected>A4 (210 × 297 mm)</option>
@@ -256,8 +265,12 @@
             <button class="icon-action-btn" id="btnDeleteArtboard" style="color:#ff6b6b;" title="刪除目前作用中的工作區">刪除</button>
           </div>
 
-          <!-- 工作區域頁序清單 (可調整 01/02 順序、雙擊重新命名) -->
-          <div id="artboardList" style="max-height:110px;overflow-y:auto;background:#1a1a1a;border:1px solid #333;border-radius:4px;padding:3px;margin-bottom:6px;"></div>
+          <!-- 可收合的工作區域頁序清單（預設收合節省空間，點擊展開調整前後順序或雙擊改名） -->
+          <button type="button" id="btnToggleArtboardList" class="icon-action-btn" style="width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span id="lblActiveAbSummary">▸ 調整畫板頁序 / 重新命名</span>
+            <span style="font-size:10px;opacity:0.75;">展開</span>
+          </button>
+          <div id="artboardList" style="display:none;max-height:130px;overflow-y:auto;background:#1a1a1a;border:1px solid #333;border-radius:4px;padding:3px;margin-bottom:6px;"></div>
 
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <label class="chk-label"><input type="checkbox" id="chkShowBleed" /> 顯示 3mm 印刷出血線</label>

@@ -6,9 +6,9 @@ window.VS = {
     ctrlTempSelect: false,
     shapes: [],
     selectedIds: [],
-    keyObjectId: null,       // 對齊關鍵物件 ID
-    isolatedGroupId: null,   // 隔離編輯模式群組/遮罩 ID
-    outlineView: false,      // Ctrl+Y 外框骨架檢視模式
+    keyObjectId: null,
+    isolatedGroupId: null,
+    outlineView: false,
     activeColorTarget: 'fill',
     currentFill: '#2680eb',
     currentStroke: '#000000',
@@ -16,32 +16,32 @@ window.VS = {
     zoom: 1,
     panX: 80,
     panY: 40,
-    // 多工作區域陣列 (支援新增、拖曳縮放、Alt+複製多畫板)
     artboards: [
       { id: 'ab_1', name: '工作區域 1', x: 0, y: 0, width: 794, height: 1123 }
     ],
     activeArtboardId: 'ab_1',
-    artboardW: 794,          // 同步作用中工作區寬度（向下相容匯出與對齊模組）
-    artboardH: 1123,         // 同步作用中工作區高度
-    unit: 'mm',              // 'mm' | 'px'
+    artboardW: 794,
+    artboardH: 1123,
+    unit: 'mm',
     showBleed: false,
     showRulers: true,
     smartGuides: true,
-    userGuides: [],          // { id, axis: 'x'|'y', pos }
+    userGuides: [],
     swatches: [
       '#ffffff', '#000000', '#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#2680eb',
       '#5856d6', '#af52de', '#ff2d55', '#8e8e93', '#d1d1d6', '#3a3a3c', '#0f3d75', '#6b2d00'
     ],
     history: [],
     historyIndex: -1,
-    lastTransform: null,     // 供 Ctrl+D 再次變形/複製使用
+    lastTransform: null,
     penPath: null,
     selectedAnchor: null
   },
 
   idCounter: 1,
   genId(prefix = 'obj') {
-    return `${prefix}_${this.idCounter++}`;
+    // 結合時間戳末碼與遞增計數，徹底避免重整或草稿還原後產生重複 ID
+    return `${prefix}_${Date.now().toString(36)}_${this.idCounter++}`;
   },
 
   dom: {},
@@ -60,13 +60,11 @@ window.VS = {
       viewport: document.getElementById('viewport')
     };
 
-    // 初始化無頭 Paper.js 向量幾何引擎
     if (window.paper) {
       const offCanvas = document.createElement('canvas');
       paper.setup(offCanvas);
     }
 
-    // 初始化各獨立子模組
     Object.values(this.modules).forEach(mod => {
       if (typeof mod.init === 'function') mod.init(this);
     });
@@ -78,13 +76,21 @@ window.VS = {
     this.bindCoreUI();
   },
 
-  // 取得目前作用中的工作區域物件，並同步 artboardW / artboardH
   getActiveArtboard() {
     const s = this.state;
     if (!s.artboards || s.artboards.length === 0) {
       s.artboards = [{ id: 'ab_1', name: '工作區域 1', x: 0, y: 0, width: s.artboardW || 794, height: s.artboardH || 1123 }];
       s.activeArtboardId = 'ab_1';
     }
+    // 修復重複 ID 保護：確保每個工作區都有唯一 ID
+    const seenIds = new Set();
+    s.artboards.forEach((ab, i) => {
+      if (!ab.id || seenIds.has(ab.id)) {
+        ab.id = `ab_fix_${i}_${Date.now().toString(36)}`;
+      }
+      seenIds.add(ab.id);
+    });
+
     let ab = s.artboards.find(a => a.id === s.activeArtboardId);
     if (!ab) {
       ab = s.artboards[0];
@@ -95,11 +101,9 @@ window.VS = {
     return ab;
   },
 
-  // ===== 座標與視窗轉換 =====
   centerArtboard() {
     const rect = this.dom.viewport.getBoundingClientRect();
     const s = this.state;
-    // 計算所有工作區域的總包圍範圍
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     (s.artboards || []).forEach(ab => {
       minX = Math.min(minX, ab.x);
@@ -114,6 +118,16 @@ window.VS = {
     s.zoom = Math.max(0.1, Math.round(s.zoom * 100) / 100);
     s.panX = Math.round((rect.width - totalW * s.zoom) / 2 - minX * s.zoom);
     s.panY = Math.round((rect.height - totalH * s.zoom) / 2 - minY * s.zoom);
+    this.updateTransform();
+  },
+
+  // 將鏡頭視角平移置中到指定工作區域（下拉選單切換畫板時呼叫）
+  focusArtboard(ab) {
+    if (!ab || !this.dom.viewport) return;
+    const rect = this.dom.viewport.getBoundingClientRect();
+    const s = this.state;
+    s.panX = Math.round(rect.width / 2 - (ab.x + ab.width / 2) * s.zoom);
+    s.panY = Math.round(rect.height / 2 - (ab.y + ab.height / 2) * s.zoom);
     this.updateTransform();
   },
 
@@ -132,7 +146,6 @@ window.VS = {
     };
   },
 
-  // ===== 歷史紀錄 (Undo / Redo) =====
   pushHistory() {
     const s = this.state;
     this.getActiveArtboard();
@@ -184,7 +197,6 @@ window.VS = {
     this.renderAll();
   },
 
-  // ===== 幾何邊界框與路徑建構工具 =====
   getShapeBBox(s) {
     if (['rect', 'ellipse', 'star', 'image'].includes(s.type)) {
       return { x: s.x, y: s.y, width: s.width, height: s.height };
@@ -286,8 +298,8 @@ window.VS = {
 
     s.artboards.forEach((ab, idx) => {
       const isActive = ab.id === activeAb.id;
+      const numStr = String(idx + 1).padStart(2, '0');
 
-      // 1. 白色畫板背景
       const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       bg.setAttribute('x', ab.x);
       bg.setAttribute('y', ab.y);
@@ -297,7 +309,6 @@ window.VS = {
       bg.dataset.artboardId = ab.id;
       layer.appendChild(bg);
 
-      // 2. 輔助網格
       const grid = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       grid.setAttribute('x', ab.x);
       grid.setAttribute('y', ab.y);
@@ -308,7 +319,6 @@ window.VS = {
       grid.setAttribute('pointer-events', 'none');
       layer.appendChild(grid);
 
-      // 3. 3mm 印刷出血線
       if (s.showBleed) {
         const bleed = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         bleed.setAttribute('x', ab.x - bleedPx);
@@ -323,7 +333,6 @@ window.VS = {
         layer.appendChild(bleed);
       }
 
-      // 4. 多畫板或編輯模式下的畫板邊框與編號標籤
       if (s.artboards.length > 1 || s.tool === 'artboard') {
         const border = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         border.setAttribute('x', ab.x);
@@ -332,7 +341,7 @@ window.VS = {
         border.setAttribute('height', ab.height);
         border.setAttribute('fill', 'none');
         border.setAttribute('stroke', isActive ? '#2680eb' : '#666666');
-        border.setAttribute('stroke-width', (isActive ? 2 : 1) * invZ);
+        border.setAttribute('stroke-width', (isActive ? 2.5 : 1) * invZ);
         border.setAttribute('pointer-events', 'none');
         layer.appendChild(border);
 
@@ -340,21 +349,20 @@ window.VS = {
         label.setAttribute('x', ab.x);
         label.setAttribute('y', ab.y - 6 * invZ);
         label.setAttribute('font-size', 11 * invZ);
+        label.setAttribute('font-weight', isActive ? 'bold' : 'normal');
         label.setAttribute('font-family', 'sans-serif');
         label.setAttribute('fill', isActive ? '#4da3ff' : '#999999');
         label.setAttribute('pointer-events', 'none');
-        label.textContent = `0${idx + 1} - ${ab.name || `工作區域 ${idx + 1}`}`;
+        label.textContent = `${numStr} - ${ab.name || `工作區域 ${idx + 1}`}${isActive ? ' (作用中)' : ''}`;
         layer.appendChild(label);
       }
     });
   },
 
-  // ===== 總渲染引擎 =====
   renderAll() {
     const s = this.state;
     this.getActiveArtboard();
 
-    // 更新隔離模式橫幅
     const isoBanner = document.getElementById('isolationBanner');
     if (isoBanner) isoBanner.style.display = s.isolatedGroupId ? 'flex' : 'none';
 
@@ -530,7 +538,6 @@ window.VS = {
     });
   },
 
-  // ===== 群組、遮罩 (Ctrl+7)、隔離模式 =====
   groupSelected() {
     if (this.state.selectedIds.length < 2) return;
     const gid = this.genId('grp');
@@ -598,7 +605,6 @@ window.VS = {
     }
   },
 
-  // ===== 色票與圖層同步 =====
   renderSwatches() {
     const grid = document.getElementById('swatchesGrid');
     if (!grid) return;

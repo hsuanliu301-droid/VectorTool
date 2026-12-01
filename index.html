@@ -132,6 +132,11 @@
         <span class="tool-shortcut-tag">I</span>
       </button>
 
+      <button class="tool-btn" data-tool="artboard" title="工作區域工具 (Shift+O) — 拖曳縮放工作區 / Alt+拖曳複製多個工作區">
+        <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12"/><line x1="6" y1="2" x2="6" y2="5"/><line x1="18" y1="2" x2="18" y2="5"/><line x1="2" y1="6" x2="5" y2="6"/><line x1="2" y1="18" x2="5" y2="18"/><line x1="19" y1="6" x2="22" y2="6"/><line x1="19" y1="18" x2="22" y2="18"/><line x1="6" y1="19" x2="6" y2="22"/><line x1="18" y1="19" x2="18" y2="22"/></svg>
+        <span class="tool-shortcut-tag">⇧O</span>
+      </button>
+
       <button class="tool-btn" data-tool="hand" title="手形平移工具 (H 或按住空白鍵)">
         <svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
         <span class="tool-shortcut-tag">H</span>
@@ -175,16 +180,13 @@
             </pattern>
           </defs>
           <g id="worldGroup">
-            <!-- 工作區域畫板 -->
-            <rect id="artboardBg" x="0" y="0" width="794" height="1123" fill="#ffffff" />
-            <rect id="artboardGrid" x="0" y="0" width="794" height="1123" fill="url(#gridPattern)" opacity="0.65" pointer-events="none" />
-            <!-- 印刷出血線 (預設隱藏) -->
-            <rect id="artboardBleed" x="-11.34" y="-11.34" width="816.68" height="1145.68" fill="none" stroke="#ff3b30" stroke-width="1" stroke-dasharray="4 3" opacity="0" pointer-events="none" />
+            <!-- 多工作區域渲染層 (支援多個畫板背景、網格與出血線) -->
+            <g id="artboardsLayer"></g>
             <!-- 向量與圖片作品層 -->
             <g id="artworkLayer"></g>
             <!-- 使用者拉出的參考線層 -->
             <g id="userGuidesLayer"></g>
-            <!-- 選取框、錨點、貝茲桿、圓角小圓點、漸層線互動層 -->
+            <!-- 選取框、錨點、貝茲桿、圓角小圓點、工作區控制點互動層 -->
             <g id="overlayLayer"></g>
             <!-- 智慧吸附參考線 -->
             <g id="guidesLayer"></g>
@@ -224,9 +226,12 @@
           <button class="menu-btn primary" id="btnExpandTrace" style="width:100%;justify-content:center;">✨ 展開為可編輯向量路徑</button>
         </div>
 
-        <!-- 2. 工作區域設定 (A4/A3/B4/B5/自訂/直橫向/單位/出血) -->
+        <!-- 2. 工作區域設定 (A4/A3/B4/B5/自訂/多畫板編輯/直橫向/單位/出血) -->
         <div class="prop-section" id="artboardProps">
-          <div class="prop-title">工作區域 (Artboard)</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span class="prop-title" style="margin:0;">工作區域 (<span id="lblArtboardCount">1</span> 個畫板)</span>
+            <button class="icon-action-btn" id="btnEditArtboards" title="切換工作區域編輯模式 (Shift+O)：可用滑鼠拖曳縮放或 Alt+拖曳複製">✂️ 編輯畫板</button>
+          </div>
           <div style="display:flex;gap:4px;margin-bottom:6px;">
             <select id="selArtPreset" class="dark-select" style="flex:1;">
               <option value="A4" selected>A4 (210 × 297 mm)</option>
@@ -245,6 +250,10 @@
           <div class="prop-grid" style="margin-bottom:6px;">
             <div class="input-group"><label>W</label><input type="number" id="inpArtW" value="210" step="1" /><span class="unit-tag">mm</span></div>
             <div class="input-group"><label>H</label><input type="number" id="inpArtH" value="297" step="1" /><span class="unit-tag">mm</span></div>
+          </div>
+          <div style="display:flex;gap:4px;margin-bottom:6px;">
+            <button class="icon-action-btn" id="btnDuplicateArtboard" style="flex:1;" title="複製目前工作區（含內部物件）並排在右側">+ 複製工作區</button>
+            <button class="icon-action-btn" id="btnDeleteArtboard" style="color:#ff6b6b;" title="刪除目前作用中的工作區">刪除</button>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <label class="chk-label"><input type="checkbox" id="chkShowBleed" /> 顯示 3mm 印刷出血線</label>
@@ -304,7 +313,6 @@
               </select>
               <div class="input-group" style="width:74px;"><label>∠</label><input type="number" id="inpGradAngle" value="0" step="15" /></div>
             </div>
-            <!-- 漸層滑桿條 (點擊下方新增點、拖曳移動、往下拉刪除) -->
             <div class="grad-slider-wrap">
               <div id="gradPreviewBar" class="grad-preview-bar" title="點擊下方空白處新增漸層色標；往下拖曳色標可刪除"></div>
               <div id="gradStopsTrack" class="grad-stops-track"></div>
@@ -332,7 +340,7 @@
         </div>
       </div>
 
-      <!-- 頁籤 2：對齊與路徑管理員 (復刻 Illustrator 整合面板) -->
+      <!-- 頁籤 2：對齊與路徑管理員 -->
       <div class="panel-content" id="tab-align-path">
         <div class="prop-section">
           <div class="prop-title">對齊物件 (Align Objects)</div>
@@ -405,7 +413,6 @@
           </div>
         </div>
 
-        <!-- 路徑管理員 (雙色 SVG 小圖示 + Paper.js 向量布林運算) -->
         <div class="prop-section">
           <div class="prop-title">路徑管理員 (Pathfinder)</div>
           <div class="pathfinder-4-grid">
@@ -439,7 +446,7 @@
         </div>
       </div>
 
-      <!-- 頁籤 3：字元與段落面板 (含免費商用字庫 / 懸停滾動預覽 / 直排文字 / 永久匯入字體) -->
+      <!-- 頁籤 3：字元與段落面板 -->
       <div class="panel-content" id="tab-typography">
         <div class="prop-section">
           <div class="prop-title">字元設定 (Character)</div>
@@ -452,9 +459,7 @@
             <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
               <span style="color:var(--text-secondary);">字體家族 (懸停/滾動即時預覽)</span>
             </div>
-            <!-- 隱藏狀態同步框 -->
             <input type="hidden" id="selFontFamily" value="'Noto Sans TC', sans-serif" />
-            <!-- 自訂字體預覽下拉按鈕與選單 -->
             <button type="button" id="btnFontPicker" class="dark-select" style="width:100%;margin-bottom:6px;text-align:left;display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
               <span id="lblCurrentFont" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">思源黑體 (Noto Sans TC)</span>
               <span style="font-size:10px;opacity:0.7;">▼</span>
@@ -528,7 +533,7 @@
   <div class="statusbar">
     <span id="statusTool">工具: 選取工具 (V)</span>
     <span id="statusCoords">X: 0, Y: 0</span>
-    <span id="statusHint" style="color:#888;">提示：雙擊群組或遮罩可進入隔離編輯；Ctrl+V 可直接貼入圖片；Shift+M 啟動形狀建立程式</span>
+    <span id="statusHint" style="color:#888;">提示：Shift+O 進入工作區域編輯模式（可拖曳縮放或 Alt+拖曳複製多畫板）；Ctrl+V 貼入圖片</span>
   </div>
 
   <!-- 多格式匯出視窗 -->
@@ -577,10 +582,11 @@
         <div class="shortcut-row"><span>選取 / 直接選取</span><span><kbd>V</kbd> / <kbd>A</kbd></span></div>
         <div class="shortcut-row"><span>鋼筆 / 鉛筆工具</span><span><kbd>P</kbd> / <kbd>N</kbd></span></div>
         <div class="shortcut-row"><span>形狀建立程式 (合併/削去)</span><kbd>Shift + M</kbd></div>
+        <div class="shortcut-row"><span>工作區域工具 (縮放/複製畫板)</span><kbd>Shift + O</kbd></div>
         <div class="shortcut-row"><span>矩形 / 橢圓 / 線段</span><span><kbd>M</kbd> / <kbd>L</kbd> / <kbd>\</kbd></span></div>
         <div class="shortcut-row"><span>文字 / 漸層 / 滴管</span><span><kbd>T</kbd> / <kbd>G</kbd> / <kbd>I</kbd></span></div>
         <div class="shortcut-row"><span>手形平移 / 縮放工具</span><span><kbd>H</kbd> (<kbd>Space</kbd>) / <kbd>Z</kbd></span></div>
-        <div class="shortcut-row"><span>Alt + 拖曳物件</span><kbd>原地複製物件</kbd></div>
+        <div class="shortcut-row"><span>Alt + 拖曳物件/畫板</span><kbd>原地複製物件或工作區</kbd></div>
         <div class="shortcut-row"><span>Shift + 拖曳物件</span><kbd>鎖定 X/Y/45° 軸向</kbd></div>
         <div class="shortcut-row"><span>再次變形 / 重複複製</span><kbd>Ctrl + D</kbd></div>
         <div class="shortcut-row"><span>群組 / 解散群組</span><span><kbd>Ctrl + G</kbd> / <kbd>Shift+G</kbd></span></div>

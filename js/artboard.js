@@ -1,4 +1,4 @@
-// ===== 工作區域、多畫板管理、印刷規格與動態尺標模組 (artboard.js) =====
+// ===== 工作區域、多畫板管理與排序、印刷規格與動態尺標模組 (artboard.js) =====
 window.VS.modules.artboard = {
   // 96 DPI 標準螢幕換算基準 (1 mm = 3.7795275591 px)
   MM_TO_PX: 96 / 25.4,
@@ -61,6 +61,17 @@ window.VS.modules.artboard = {
     }
   },
 
+  // 調整工作區域前後順序（決定 01 / 02 編號與轉檔頁序）
+  moveArtboardOrder(index, direction) {
+    const s = this.vs.state;
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= s.artboards.length) return;
+    const [moved] = s.artboards.splice(index, 1);
+    s.artboards.splice(targetIdx, 0, moved);
+    this.vs.pushHistory();
+    this.vs.renderAll();
+  },
+
   // 複製工作區域（可選擇連同該工作區內的設計物件一起複製）
   duplicateArtboard(sourceAb, targetX = null, targetY = null, copyContents = true) {
     const s = this.vs.state;
@@ -81,7 +92,6 @@ window.VS.modules.artboard = {
     s.artboards.push(newAb);
     s.activeArtboardId = newAb.id;
 
-    // 找出中心點落在原工作區內的圖形物件並一併複製過去
     if (copyContents && this.vs.modules.tools) {
       const clonedIds = [];
       [...s.shapes].forEach(shape => {
@@ -119,6 +129,74 @@ window.VS.modules.artboard = {
     }
   },
 
+  // 渲染右側工作區域清單（支援切換作用中畫板、▲/▼ 調整 01/02 順序、雙擊改名）
+  renderArtboardList() {
+    const listEl = document.getElementById('artboardList');
+    if (!listEl) return;
+    const s = this.vs.state;
+    const activeAb = this.vs.getActiveArtboard();
+    listEl.innerHTML = '';
+
+    s.artboards.forEach((ab, idx) => {
+      const isActive = ab.id === activeAb.id;
+      const row = document.createElement('div');
+      row.style.cssText = `display:flex;align-items:center;justify-content:space-between;padding:4px 6px;border-radius:3px;font-size:11px;cursor:pointer;margin-bottom:2px;background:${isActive ? '#2680eb' : 'transparent'};color:${isActive ? '#fff' : '#ccc'};`;
+
+      const titleSpan = document.createElement('span');
+      const numStr = String(idx + 1).padStart(2, '0');
+      titleSpan.textContent = `${numStr} - ${ab.name || `工作區域 ${idx + 1}`}`;
+      titleSpan.title = '點擊選取此工作區；雙擊可重新命名';
+      titleSpan.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+
+      titleSpan.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        const newName = prompt('輸入新的工作區域名稱：', ab.name || `工作區域 ${idx + 1}`);
+        if (newName && newName.trim()) {
+          ab.name = newName.trim();
+          this.vs.pushHistory();
+          this.vs.renderAll();
+        }
+      });
+
+      const ctrlWrap = document.createElement('div');
+      ctrlWrap.style.cssText = 'display:flex;gap:2px;flex-shrink:0;';
+
+      const btnUp = document.createElement('button');
+      btnUp.type = 'button';
+      btnUp.textContent = '▲';
+      btnUp.title = '往前移動順序（成為較前面的頁碼）';
+      btnUp.disabled = idx === 0;
+      btnUp.style.cssText = `background:rgba(0,0,0,0.25);border:none;color:${idx === 0 ? '#666' : '#fff'};font-size:9px;padding:1px 4px;border-radius:2px;cursor:${idx === 0 ? 'default' : 'pointer'};`;
+      btnUp.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.moveArtboardOrder(idx, -1);
+      });
+
+      const btnDown = document.createElement('button');
+      btnDown.type = 'button';
+      btnDown.textContent = '▼';
+      btnDown.title = '往後移動順序（成為較後面的頁碼）';
+      btnDown.disabled = idx === s.artboards.length - 1;
+      btnDown.style.cssText = `background:rgba(0,0,0,0.25);border:none;color:${idx === s.artboards.length - 1 ? '#666' : '#fff'};font-size:9px;padding:1px 4px;border-radius:2px;cursor:${idx === s.artboards.length - 1 ? 'default' : 'pointer'};`;
+      btnDown.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.moveArtboardOrder(idx, 1);
+      });
+
+      ctrlWrap.appendChild(btnUp);
+      ctrlWrap.appendChild(btnDown);
+      row.appendChild(titleSpan);
+      row.appendChild(ctrlWrap);
+
+      row.addEventListener('click', () => {
+        s.activeArtboardId = ab.id;
+        this.vs.renderAll();
+      });
+
+      listEl.appendChild(row);
+    });
+  },
+
   syncUI() {
     const s = this.vs.state;
     const ab = this.vs.getActiveArtboard();
@@ -136,6 +214,7 @@ window.VS.modules.artboard = {
     const btnEdit = document.getElementById('btnEditArtboards');
     if (btnEdit) btnEdit.classList.toggle('active-mini', s.tool === 'artboard');
 
+    this.renderArtboardList();
     this.container.classList.toggle('hide-rulers', !s.showRulers);
     this.drawRulers();
   },
@@ -161,7 +240,6 @@ window.VS.modules.artboard = {
     const majorStep = niceSteps.find(st => st >= rawStep) || niceSteps[niceSteps.length - 1];
     const subDiv = 5;
 
-    // 水平尺標 (Top)
     const ctxT = this.rulerTop.getContext('2d');
     ctxT.scale(dpr, dpr);
     ctxT.fillStyle = '#252525';
@@ -183,7 +261,6 @@ window.VS.modules.artboard = {
     }
     ctxT.stroke();
 
-    // 垂直尺標 (Left)
     const ctxL = this.rulerLeft.getContext('2d');
     ctxL.scale(dpr, dpr);
     ctxL.fillStyle = '#252525';
@@ -294,7 +371,6 @@ window.VS.modules.artboard = {
       this.syncUI();
     });
 
-    // 從尺標拖曳拉出輔助參考線
     let pullingGuide = null;
     this.rulerTop.addEventListener('mousedown', () => {
       const g = { id: this.vs.genId('guide'), axis: 'y', pos: 0 };

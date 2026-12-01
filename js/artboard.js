@@ -2,6 +2,7 @@
 window.VS.modules.artboard = {
   // 96 DPI 標準螢幕換算基準 (1 mm = 3.7795275591 px)
   MM_TO_PX: 96 / 25.4,
+  isListExpanded: false, // 預設收合畫板順序清單，節省右側面板空間
 
   presets: {
     A4:     { w: 210, h: 297, unit: 'mm' },
@@ -129,14 +130,25 @@ window.VS.modules.artboard = {
     }
   },
 
-  // 渲染右側工作區域清單（支援切換作用中畫板、▲/▼ 調整 01/02 順序、雙擊改名）
+  // 渲染右側工作區域清單（支援收合狀態同步、▲/▼ 調整 01/02 順序、雙擊改名）
   renderArtboardList() {
     const listEl = document.getElementById('artboardList');
-    if (!listEl) return;
+    const summaryEl = document.getElementById('lblActiveAbSummary');
     const s = this.vs.state;
     const activeAb = this.vs.getActiveArtboard();
-    listEl.innerHTML = '';
+    const activeIdx = s.artboards.findIndex(a => a.id === activeAb.id);
 
+    if (summaryEl) {
+      const numStr = String(activeIdx + 1).padStart(2, '0');
+      const arrow = this.isListExpanded ? '▾' : '▸';
+      summaryEl.textContent = `${arrow} 畫板頁序：${numStr} - ${activeAb.name || `工作區域 ${activeIdx + 1}`}`;
+    }
+
+    if (!listEl) return;
+    listEl.style.display = this.isListExpanded ? 'block' : 'none';
+    if (!this.isListExpanded) return;
+
+    listEl.innerHTML = '';
     s.artboards.forEach((ab, idx) => {
       const isActive = ab.id === activeAb.id;
       const row = document.createElement('div');
@@ -317,6 +329,14 @@ window.VS.modules.artboard = {
     });
     document.getElementById('btnOrientPortrait').addEventListener('click', () => this.setOrientation('portrait'));
     document.getElementById('btnOrientLandscape').addEventListener('click', () => this.setOrientation('landscape'));
+
+    const btnToggleList = document.getElementById('btnToggleArtboardList');
+    if (btnToggleList) {
+      btnToggleList.addEventListener('click', () => {
+        this.isListExpanded = !this.isListExpanded;
+        this.renderArtboardList();
+      });
+    }
 
     const btnEdit = document.getElementById('btnEditArtboards');
     if (btnEdit) {

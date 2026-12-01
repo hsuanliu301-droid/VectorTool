@@ -1,4 +1,4 @@
-// ===== 工作區域、印刷規格與動態尺標模組 (artboard.js) =====
+// ===== 工作區域、多畫板管理、印刷規格與動態尺標模組 (artboard.js) =====
 window.VS.modules.artboard = {
   // 96 DPI 標準螢幕換算基準 (1 mm = 3.7795275591 px)
   MM_TO_PX: 96 / 25.4,
@@ -36,9 +36,12 @@ window.VS.modules.artboard = {
     const p = this.presets[key];
     if (!p) return;
     const s = this.vs.state;
+    const ab = this.vs.getActiveArtboard();
     s.unit = p.unit;
-    s.artboardW = p.unit === 'mm' ? Math.round(p.w * this.MM_TO_PX) : p.w;
-    s.artboardH = p.unit === 'mm' ? Math.round(p.h * this.MM_TO_PX) : p.h;
+    ab.width = p.unit === 'mm' ? Math.round(p.w * this.MM_TO_PX) : p.w;
+    ab.height = p.unit === 'mm' ? Math.round(p.h * this.MM_TO_PX) : p.h;
+    s.artboardW = ab.width;
+    s.artboardH = ab.height;
     this.vs.pushHistory();
     this.vs.centerArtboard();
     this.vs.renderAll();
@@ -46,24 +49,93 @@ window.VS.modules.artboard = {
 
   setOrientation(dir) {
     const s = this.vs.state;
-    const isPortrait = s.artboardH >= s.artboardW;
+    const ab = this.vs.getActiveArtboard();
+    const isPortrait = ab.height >= ab.width;
     if ((dir === 'portrait' && !isPortrait) || (dir === 'landscape' && isPortrait)) {
-      [s.artboardW, s.artboardH] = [s.artboardH, s.artboardW];
+      [ab.width, ab.height] = [ab.height, ab.width];
+      s.artboardW = ab.width;
+      s.artboardH = ab.height;
       this.vs.pushHistory();
       this.vs.centerArtboard();
       this.vs.renderAll();
     }
   },
 
+  // 複製工作區域（可選擇連同該工作區內的設計物件一起複製）
+  duplicateArtboard(sourceAb, targetX = null, targetY = null, copyContents = true) {
+    const s = this.vs.state;
+    const ab = sourceAb || this.vs.getActiveArtboard();
+    const newX = targetX !== null ? targetX : (ab.x + ab.width + 60);
+    const newY = targetY !== null ? targetY : ab.y;
+    const dx = newX - ab.x;
+    const dy = newY - ab.y;
+
+    const newAb = {
+      id: this.vs.genId('ab'),
+      name: `工作區域 ${s.artboards.length + 1}`,
+      x: newX,
+      y: newY,
+      width: ab.width,
+      height: ab.height
+    };
+    s.artboards.push(newAb);
+    s.activeArtboardId = newAb.id;
+
+    // 找出中心點落在原工作區內的圖形物件並一併複製過去
+    if (copyContents && this.vs.modules.tools) {
+      const clonedIds = [];
+      [...s.shapes].forEach(shape => {
+        const b = this.vs.getShapeBBox(shape);
+        const cx = b.x + b.width / 2;
+        const cy = b.y + b.height / 2;
+        if (cx >= ab.x && cx <= ab.x + ab.width && cy >= ab.y && cy <= ab.y + ab.height) {
+          const copy = JSON.parse(JSON.stringify(shape));
+          copy.id = this.vs.genId(copy.type);
+          this.vs.modules.tools.translateShape(copy, dx, dy);
+          s.shapes.push(copy);
+          clonedIds.push(copy.id);
+        }
+      });
+      if (clonedIds.length > 0) s.selectedIds = clonedIds;
+    }
+
+    this.vs.pushHistory();
+    this.vs.renderAll();
+    return newAb;
+  },
+
+  deleteActiveArtboard() {
+    const s = this.vs.state;
+    if (s.artboards.length <= 1) {
+      alert('文件至少需保留一個工作區域！');
+      return;
+    }
+    const idx = s.artboards.findIndex(a => a.id === s.activeArtboardId);
+    if (idx !== -1) {
+      s.artboards.splice(idx, 1);
+      s.activeArtboardId = s.artboards[Math.max(0, idx - 1)].id;
+      this.vs.pushHistory();
+      this.vs.renderAll();
+    }
+  },
+
   syncUI() {
     const s = this.vs.state;
-    document.getElementById('inpArtW').value = this.pxToUnit(s.artboardW);
-    document.getElementById('inpArtH').value = this.pxToUnit(s.artboardH);
+    const ab = this.vs.getActiveArtboard();
+    document.getElementById('inpArtW').value = this.pxToUnit(ab.width);
+    document.getElementById('inpArtH').value = this.pxToUnit(ab.height);
     document.getElementById('selUnit').value = s.unit;
     document.getElementById('rulerCorner').textContent = s.unit;
     document.querySelectorAll('#artboardProps .unit-tag').forEach(el => el.textContent = s.unit);
     document.getElementById('chkShowBleed').checked = s.showBleed;
     document.getElementById('chkRulers').checked = s.showRulers;
+
+    const lblCount = document.getElementById('lblArtboardCount');
+    if (lblCount) lblCount.textContent = s.artboards.length;
+
+    const btnEdit = document.getElementById('btnEditArtboards');
+    if (btnEdit) btnEdit.classList.toggle('active-mini', s.tool === 'artboard');
+
     this.container.classList.toggle('hide-rulers', !s.showRulers);
     this.drawRulers();
   },
@@ -149,11 +221,11 @@ window.VS.modules.artboard = {
     s.userGuides.forEach(g => {
       const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
       if (g.axis === 'y') {
-        line.setAttribute('x1', -2000); line.setAttribute('y1', g.pos);
-        line.setAttribute('x2', s.artboardW + 2000); line.setAttribute('y2', g.pos);
+        line.setAttribute('x1', -4000); line.setAttribute('y1', g.pos);
+        line.setAttribute('x2', 8000); line.setAttribute('y2', g.pos);
       } else {
-        line.setAttribute('x1', g.pos); line.setAttribute('y1', -2000);
-        line.setAttribute('x2', g.pos); line.setAttribute('y2', s.artboardH + 2000);
+        line.setAttribute('x1', g.pos); line.setAttribute('y1', -4000);
+        line.setAttribute('x2', g.pos); line.setAttribute('y2', 8000);
       }
       line.setAttribute('class', 'user-guide-line');
       line.setAttribute('stroke-width', 1 * invZ);
@@ -169,12 +241,35 @@ window.VS.modules.artboard = {
     document.getElementById('btnOrientPortrait').addEventListener('click', () => this.setOrientation('portrait'));
     document.getElementById('btnOrientLandscape').addEventListener('click', () => this.setOrientation('landscape'));
 
+    const btnEdit = document.getElementById('btnEditArtboards');
+    if (btnEdit) {
+      btnEdit.addEventListener('click', () => {
+        if (!this.vs.modules.tools) return;
+        const nextTool = this.vs.state.tool === 'artboard' ? 'select' : 'artboard';
+        this.vs.modules.tools.setTool(nextTool);
+        this.vs.renderAll();
+      });
+    }
+
+    const btnDupAb = document.getElementById('btnDuplicateArtboard');
+    if (btnDupAb) {
+      btnDupAb.addEventListener('click', () => this.duplicateArtboard());
+    }
+
+    const btnDelAb = document.getElementById('btnDeleteArtboard');
+    if (btnDelAb) {
+      btnDelAb.addEventListener('click', () => this.deleteActiveArtboard());
+    }
+
     const updateCustomSize = () => {
       const s = this.vs.state;
+      const ab = this.vs.getActiveArtboard();
       const wVal = Math.max(10, parseFloat(document.getElementById('inpArtW').value) || 210);
       const hVal = Math.max(10, parseFloat(document.getElementById('inpArtH').value) || 297);
-      s.artboardW = Math.round(this.unitToPx(wVal));
-      s.artboardH = Math.round(this.unitToPx(hVal));
+      ab.width = Math.round(this.unitToPx(wVal));
+      ab.height = Math.round(this.unitToPx(hVal));
+      s.artboardW = ab.width;
+      s.artboardH = ab.height;
       document.getElementById('selArtPreset').value = 'CUSTOM';
       this.vs.pushHistory();
       this.vs.renderAll();

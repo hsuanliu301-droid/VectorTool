@@ -59,11 +59,16 @@ window.VS.modules.shortcuts = {
         if (s.tool === 'direct' && s.selectedAnchor) {
           e.preventDefault();
           const shape = s.shapes.find(item => item.id === s.selectedAnchor.shapeId);
-          if (shape && shape.points && shape.points.length > 2) {
-            shape.points.splice(s.selectedAnchor.pointIndex, 1);
-            s.selectedAnchor = null;
-            this.vs.pushHistory();
-            this.vs.renderAll();
+          if (shape) {
+            const subIdx = s.selectedAnchor.subIdx ?? 0;
+            const targetPts = (shape.subPaths && shape.subPaths[subIdx]) ? shape.subPaths[subIdx] : shape.points;
+            if (targetPts && targetPts.length > 2) {
+              targetPts.splice(s.selectedAnchor.pointIndex, 1);
+              if (subIdx === 0 && shape.subPaths) shape.points = targetPts;
+              s.selectedAnchor = null;
+              this.vs.pushHistory();
+              this.vs.renderAll();
+            }
           }
           return;
         }

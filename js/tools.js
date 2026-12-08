@@ -61,8 +61,16 @@ window.VS.modules.tools = {
     }
     s.type = 'path';
     s.points = pts;
+    s.subPaths = [pts];
     delete s.rawD;
     return s;
+  },
+
+  // 取得路徑物件中的所有子路徑列表（相容單一路徑 points 與多圈外框字 subPaths）
+  getShapePointLists(shape) {
+    if (shape.subPaths && shape.subPaths.length > 0) return shape.subPaths;
+    if (shape.points && shape.points.length > 0) return [shape.points];
+    return [];
   },
 
   getCornerBisector(points, idx, closed) {
@@ -93,12 +101,12 @@ window.VS.modules.tools = {
     return { bx, by, u1x, u1y, u2x, u2y, halfAngle, maxRadius };
   },
 
-  applyCornerRadiusToPoint(shape, idx, radius) {
-    const info = this.getCornerBisector(shape.points, idx, shape.closed);
+  applyCornerRadiusToPoint(points, idx, closed, radius) {
+    const info = this.getCornerBisector(points, idx, closed);
     if (!info || radius < 1) return;
     const r = Math.min(radius, info.maxRadius);
     const distAlongEdge = r / Math.tan(info.halfAngle);
-    const curr = shape.points[idx];
+    const curr = points[idx];
     const k = 0.5522847498 * (1 - Math.cos(info.halfAngle)) * 1.4;
 
     const pStart = {
@@ -113,7 +121,7 @@ window.VS.modules.tools = {
       inX: curr.x + info.u2x * (distAlongEdge * (1 - k)),
       inY: curr.y + info.u2y * (distAlongEdge * (1 - k))
     };
-    shape.points.splice(idx, 1, pStart, pEnd);
+    points.splice(idx, 1, pStart, pEnd);
   },
 
   // ===== 渲染互動覆蓋層 (工作區域控制點 / 選取框 / 錨點 / 貝茲桿 / 圓角小圓點) =====
@@ -124,7 +132,7 @@ window.VS.modules.tools = {
     const invZ = 1 / s.zoom;
     const activeTool = s.ctrlTempSelect ? 'select' : s.tool;
 
-    // 0. 工作區域編輯模式 (Shift + O)：顯示作用中工作區的虛線邊框與 8 個縮放控制點
+    // 0. 工作區域編輯模式 (Shift + O)
     if (activeTool === 'artboard') {
       const ab = this.vs.getActiveArtboard();
       const box = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -236,57 +244,67 @@ window.VS.modules.tools = {
       }
     }
 
-    // 3. 直接選取工具 (A)：顯示錨點、貝茲曲線控制桿 + 即時圓角小圓點
+    // 3. 直接選取工具 (A)：顯示所有子路徑（含內孔與外框）的錨點、貝茲曲線控制桿 + 即時圓角小圓點
     if (activeTool === 'direct' && s.selectedIds.length > 0) {
       s.selectedIds.forEach(id => {
         const shape = s.shapes.find(item => item.id === id);
-        if (!shape || shape.type !== 'path' || !shape.points || shape.points.length === 0) return;
+        if (!shape || shape.type !== 'path') return;
+        const pointLists = this.getShapePointLists(shape);
+        if (pointLists.length === 0) return;
 
-        const outline = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        outline.setAttribute('d', this.vs.buildPathD(shape.points, shape.closed));
-        outline.setAttribute('fill', 'none');
-        outline.setAttribute('stroke', '#2680eb');
-        outline.setAttribute('stroke-width', 1 * invZ);
-        outline.setAttribute('pointer-events', 'none');
-        layer.appendChild(outline);
+        pointLists.forEach((pts, subIdx) => {
+          const outline = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          outline.setAttribute('d', this.vs.buildPathD(pts, shape.closed));
+          outline.setAttribute('fill', 'none');
+          outline.setAttribute('stroke', '#2680eb');
+          outline.setAttribute('stroke-width', 1 * invZ);
+          outline.setAttribute('pointer-events', 'none');
+          layer.appendChild(outline);
 
-        shape.points.forEach((pt, idx) => {
-          const isSelPt = s.selectedAnchor && s.selectedAnchor.shapeId === shape.id && s.selectedAnchor.pointIndex === idx;
-          if (isSelPt || pt.inX !== undefined || pt.outX !== undefined) {
-            this.drawBezierHandles(pt, invZ, shape.id, idx);
-          }
+          pts.forEach((pt, idx) => {
+            const isSelPt = s.selectedAnchor &&
+              s.selectedAnchor.shapeId === shape.id &&
+              (s.selectedAnchor.subIdx ?? 0) === subIdx &&
+              s.selectedAnchor.pointIndex === idx;
 
-          const cornerInfo = this.getCornerBisector(shape.points, idx, shape.closed);
-          if (cornerInfo && cornerInfo.maxRadius > 3) {
-            const offset = Math.min(16 * invZ, cornerInfo.maxRadius * 0.7);
-            const cx = pt.x + cornerInfo.bx * offset;
-            const cy = pt.y + cornerInfo.by * offset;
+            if (isSelPt || pt.inX !== undefined || pt.outX !== undefined) {
+              this.drawBezierHandles(pt, invZ, shape.id, subIdx, idx);
+            }
 
-            const cRing = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-            cRing.setAttribute('cx', cx); cRing.setAttribute('cy', cy);
-            cRing.setAttribute('r', 5 * invZ);
-            cRing.setAttribute('class', 'corner-widget');
-            cRing.setAttribute('stroke-width', 1.2 * invZ);
-            cRing.dataset.cornerShape = shape.id;
-            cRing.dataset.cornerIdx = idx;
-            layer.appendChild(cRing);
+            const cornerInfo = this.getCornerBisector(pts, idx, shape.closed);
+            if (cornerInfo && cornerInfo.maxRadius > 3) {
+              const offset = Math.min(16 * invZ, cornerInfo.maxRadius * 0.7);
+              const cx = pt.x + cornerInfo.bx * offset;
+              const cy = pt.y + cornerInfo.by * offset;
 
-            const cDot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-            cDot.setAttribute('cx', cx); cDot.setAttribute('cy', cy);
-            cDot.setAttribute('r', 1.6 * invZ);
-            cDot.setAttribute('class', 'corner-widget-dot');
-            layer.appendChild(cDot);
-          }
+              const cRing = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+              cRing.setAttribute('cx', cx); cRing.setAttribute('cy', cy);
+              cRing.setAttribute('r', 5 * invZ);
+              cRing.setAttribute('class', 'corner-widget');
+              cRing.setAttribute('stroke-width', 1.2 * invZ);
+              cRing.dataset.cornerShape = shape.id;
+              cRing.dataset.cornerSub = subIdx;
+              cRing.dataset.cornerIdx = idx;
+              layer.appendChild(cRing);
 
-          const sz = 7 * invZ;
-          const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-          anchor.setAttribute('x', pt.x - sz / 2); anchor.setAttribute('y', pt.y - sz / 2);
-          anchor.setAttribute('width', sz); anchor.setAttribute('height', sz);
-          anchor.setAttribute('class', 'anchor-point' + (isSelPt ? ' active-pt' : ''));
-          anchor.setAttribute('stroke-width', 1.3 * invZ);
-          anchor.dataset.anchorShape = shape.id;
-          anchor.dataset.anchorIdx = idx;
-          layer.appendChild(anchor);
+              const cDot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+              cDot.setAttribute('cx', cx); cDot.setAttribute('cy', cy);
+              cDot.setAttribute('r', 1.6 * invZ);
+              cDot.setAttribute('class', 'corner-widget-dot');
+              layer.appendChild(cDot);
+            }
+
+            const sz = 7 * invZ;
+            const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            anchor.setAttribute('x', pt.x - sz / 2); anchor.setAttribute('y', pt.y - sz / 2);
+            anchor.setAttribute('width', sz); anchor.setAttribute('height', sz);
+            anchor.setAttribute('class', 'anchor-point' + (isSelPt ? ' active-pt' : ''));
+            anchor.setAttribute('stroke-width', 1.3 * invZ);
+            anchor.dataset.anchorShape = shape.id;
+            anchor.dataset.anchorSub = subIdx;
+            anchor.dataset.anchorIdx = idx;
+            layer.appendChild(anchor);
+          });
         });
       });
     }
@@ -297,7 +315,7 @@ window.VS.modules.tools = {
     }
   },
 
-  drawBezierHandles(pt, invZ, shapeId = null, ptIdx = null) {
+  drawBezierHandles(pt, invZ, shapeId = null, subIdx = 0, ptIdx = null) {
     const layer = this.vs.dom.overlayLayer;
     ['in', 'out'].forEach(dir => {
       const hx = dir === 'in' ? pt.inX : pt.outX;
@@ -318,6 +336,7 @@ window.VS.modules.tools = {
       knob.setAttribute('stroke-width', 1 * invZ);
       if (shapeId !== null) {
         knob.dataset.knobShape = shapeId;
+        knob.dataset.knobSub = subIdx;
         knob.dataset.knobIdx = ptIdx;
         knob.dataset.knobDir = dir;
       }
@@ -394,7 +413,7 @@ window.VS.modules.tools = {
     const topStyle = targets[targets.length - 1];
     const paperItems = targets.map(t => {
       const pCopy = this.convertShapeToPath(JSON.parse(JSON.stringify(t)));
-      const d = pCopy.rawD || this.vs.buildPathD(pCopy.points, true);
+      const d = this.vs.buildShapeFullPathD(pCopy);
       return new paper.CompoundPath(d);
     });
 
@@ -451,6 +470,7 @@ window.VS.modules.tools = {
           { x: item.x2 - nx, y: item.y2 - ny },
           { x: item.x1 - nx, y: item.y1 - ny }
         ];
+        item.subPaths = [item.points];
         item.closed = true;
         item.fill = item.stroke;
         item.stroke = 'none';
@@ -468,8 +488,8 @@ window.VS.modules.tools = {
       const item = this.vs.state.shapes.find(obj => obj.id === id);
       if (!item) return;
       this.convertShapeToPath(item);
-      if (item.points) {
-        item.points.forEach(p => {
+      this.getShapePointLists(item).forEach(pts => {
+        pts.forEach(p => {
           if (axis === 'h') {
             p.x = cx - (p.x - cx);
             if (p.inX !== undefined) p.inX = cx - (p.inX - cx);
@@ -480,7 +500,7 @@ window.VS.modules.tools = {
             if (p.outY !== undefined) p.outY = cy - (p.outY - cy);
           }
         });
-      }
+      });
     });
     this.vs.pushHistory();
     this.vs.renderAll();
@@ -508,11 +528,13 @@ window.VS.modules.tools = {
   translateShape(s, dx, dy) {
     if (s.type === 'line') {
       s.x1 += dx; s.y1 += dy; s.x2 += dx; s.y2 += dy;
-    } else if (s.type === 'path' && s.points) {
-      s.points.forEach(p => {
-        p.x += dx; p.y += dy;
-        if (p.inX !== undefined) { p.inX += dx; p.inY += dy; }
-        if (p.outX !== undefined) { p.outX += dx; p.outY += dy; }
+    } else if (s.type === 'path') {
+      this.getShapePointLists(s).forEach(pts => {
+        pts.forEach(p => {
+          p.x += dx; p.y += dy;
+          if (p.inX !== undefined) { p.inX += dx; p.inY += dy; }
+          if (p.outX !== undefined) { p.outX += dx; p.outY += dy; }
+        });
       });
     } else {
       s.x = (s.x || 0) + dx;
@@ -542,7 +564,6 @@ window.VS.modules.tools = {
       const pt = this.vs.screenToCanvas(e.clientX, e.clientY);
       const activeTool = s.ctrlTempSelect ? 'select' : s.tool;
 
-      // 中鍵 / 空白鍵 / 手形工具平移
       if (e.button === 1 || s.spacePanning || activeTool === 'hand') {
         this.dragSession = { mode: 'pan', sx: e.clientX, sy: e.clientY, px: s.panX, py: s.panY };
         this.vs.dom.viewport.style.cursor = 'grabbing';
@@ -652,14 +673,21 @@ window.VS.modules.tools = {
         return;
       }
 
+      // ===== 直接選取工具 (A) =====
       if (activeTool === 'direct') {
         if (e.target.dataset.cornerShape) {
+          const shapeId = e.target.dataset.cornerShape;
+          const subIdx = parseInt(e.target.dataset.cornerSub || '0', 10);
+          const ptIdx = parseInt(e.target.dataset.cornerIdx, 10);
+          const shape = s.shapes.find(item => item.id === shapeId);
+          const ptsList = this.getShapePointLists(shape);
           this.dragSession = {
             mode: 'dragCorner',
-            shapeId: e.target.dataset.cornerShape,
-            ptIdx: parseInt(e.target.dataset.cornerIdx, 10),
+            shapeId,
+            subIdx,
+            ptIdx,
             startPt: pt,
-            origPoints: JSON.parse(JSON.stringify(s.shapes.find(item => item.id === e.target.dataset.cornerShape).points))
+            origPoints: JSON.parse(JSON.stringify(ptsList[subIdx]))
           };
           return;
         }
@@ -667,6 +695,7 @@ window.VS.modules.tools = {
           this.dragSession = {
             mode: 'dragKnob',
             shapeId: e.target.dataset.knobShape,
+            subIdx: parseInt(e.target.dataset.knobSub || '0', 10),
             ptIdx: parseInt(e.target.dataset.knobIdx, 10),
             dir: e.target.dataset.knobDir
           };
@@ -674,12 +703,18 @@ window.VS.modules.tools = {
         }
         if (e.target.dataset.anchorShape) {
           const shapeId = e.target.dataset.anchorShape;
+          const subIdx = parseInt(e.target.dataset.anchorSub || '0', 10);
           const ptIdx = parseInt(e.target.dataset.anchorIdx, 10);
-          s.selectedAnchor = { shapeId, pointIndex: ptIdx };
+          s.selectedAnchor = { shapeId, subIdx, pointIndex: ptIdx };
           const shape = s.shapes.find(item => item.id === shapeId);
+          const ptsList = this.getShapePointLists(shape);
           this.dragSession = {
-            mode: 'dragAnchor', shapeId, ptIdx, startPt: pt,
-            origPt: JSON.parse(JSON.stringify(shape.points[ptIdx]))
+            mode: 'dragAnchor',
+            shapeId,
+            subIdx,
+            ptIdx,
+            startPt: pt,
+            origPt: JSON.parse(JSON.stringify(ptsList[subIdx][ptIdx]))
           };
           this.renderOverlays();
           return;
@@ -689,7 +724,6 @@ window.VS.modules.tools = {
           const shape = s.shapes.find(item => item.id === hitId);
           if (shape && !shape.locked && shape.type !== 'image') {
             this.convertShapeToPath(shape);
-            // 若為外框字的多筆畫群組，同時亮起該字所有筆畫的貝茲錨點方便編輯
             if (shape.groupId) {
               s.selectedIds = s.shapes.filter(item => item.groupId === shape.groupId).map(item => item.id);
             } else {
@@ -706,6 +740,7 @@ window.VS.modules.tools = {
         return;
       }
 
+      // ===== 選取工具 (V) =====
       if (activeTool === 'select') {
         if (e.target.dataset.handle) {
           this.dragSession = {
@@ -804,9 +839,10 @@ window.VS.modules.tools = {
       }
 
       if (activeTool === 'pencil') {
+        const pts = [{ x: pt.x, y: pt.y }];
         const newPath = {
           id: this.vs.genId('path'), type: 'path', name: `手繪路徑 ${this.vs.idCounter}`,
-          points: [{ x: pt.x, y: pt.y }], closed: false,
+          points: pts, subPaths: [pts], closed: false,
           fill: 'none', stroke: s.currentStroke === 'none' ? '#000000' : s.currentStroke,
           strokeWidth: s.currentStrokeWidth || 2, opacity: 1, dashed: false, visible: true, locked: false
         };
@@ -904,12 +940,15 @@ window.VS.modules.tools = {
           if (!obj) return;
           if (obj.type === 'line') {
             obj.x1 = orig.x1 + dx; obj.y1 = orig.y1 + dy; obj.x2 = orig.x2 + dx; obj.y2 = orig.y2 + dy;
-          } else if (obj.type === 'path' && orig.points) {
-            obj.points = orig.points.map(p => ({
+          } else if (obj.type === 'path') {
+            const origLists = this.getShapePointLists(orig);
+            const newLists = origLists.map(pts => pts.map(p => ({
               x: p.x + dx, y: p.y + dy,
               inX: p.inX !== undefined ? p.inX + dx : undefined, inY: p.inY !== undefined ? p.inY + dy : undefined,
               outX: p.outX !== undefined ? p.outX + dx : undefined, outY: p.outY !== undefined ? p.outY + dy : undefined
-            }));
+            })));
+            obj.subPaths = newLists;
+            obj.points = newLists[0] || [];
           } else {
             obj.x = orig.x + dx; obj.y = orig.y + dy;
           }
@@ -957,12 +996,15 @@ window.VS.modules.tools = {
           if (!obj) return;
           if (obj.type === 'line') {
             obj.x1 = orig.x1 + dx; obj.y1 = orig.y1 + dy; obj.x2 = orig.x2 + dx; obj.y2 = orig.y2 + dy;
-          } else if (obj.type === 'path' && orig.points) {
-            obj.points = orig.points.map(p => ({
+          } else if (obj.type === 'path') {
+            const origLists = this.getShapePointLists(orig);
+            const newLists = origLists.map(pts => pts.map(p => ({
               x: p.x + dx, y: p.y + dy,
               inX: p.inX !== undefined ? p.inX + dx : undefined, inY: p.inY !== undefined ? p.inY + dy : undefined,
               outX: p.outX !== undefined ? p.outX + dx : undefined, outY: p.outY !== undefined ? p.outY + dy : undefined
-            }));
+            })));
+            obj.subPaths = newLists;
+            obj.points = newLists[0] || [];
           } else {
             obj.x = orig.x + dx; obj.y = orig.y + dy;
           }
@@ -992,12 +1034,15 @@ window.VS.modules.tools = {
           if (obj.type === 'line') {
             obj.x1 = nx + (orig.x1 - ob.x) * sx; obj.y1 = ny + (orig.y1 - ob.y) * sy;
             obj.x2 = nx + (orig.x2 - ob.x) * sx; obj.y2 = ny + (orig.y2 - ob.y) * sy;
-          } else if (obj.type === 'path' && orig.points) {
-            obj.points = orig.points.map(p => ({
+          } else if (obj.type === 'path') {
+            const origLists = this.getShapePointLists(orig);
+            const newLists = origLists.map(pts => pts.map(p => ({
               x: nx + (p.x - ob.x) * sx, y: ny + (p.y - ob.y) * sy,
               inX: p.inX !== undefined ? nx + (p.inX - ob.x) * sx : undefined, inY: p.inY !== undefined ? ny + (p.inY - ob.y) * sy : undefined,
               outX: p.outX !== undefined ? nx + (p.outX - ob.x) * sx : undefined, outY: p.outY !== undefined ? ny + (p.outY - ob.y) * sy : undefined
-            }));
+            })));
+            obj.subPaths = newLists;
+            obj.points = newLists[0] || [];
           } else if (obj.type === 'text') {
             obj.x = nx + (orig.x - ob.x) * sx; obj.y = ny + (orig.y - ob.y) * sy;
             obj.fontSize = Math.max(8, Math.round((orig.fontSize || 32) * sy));
@@ -1053,13 +1098,13 @@ window.VS.modules.tools = {
       if (ds.mode === 'dragAnchor') {
         const obj = s.shapes.find(item => item.id === ds.shapeId);
         if (!obj) return;
+        const ptsList = this.getShapePointLists(obj);
+        const targetPts = ptsList[ds.subIdx] || obj.points;
         const dx = pt.x - ds.startPt.x, dy = pt.y - ds.startPt.y;
-        const p = obj.points[ds.ptIdx], orig = ds.origPt;
+        const p = targetPts[ds.ptIdx], orig = ds.origPt;
         p.x = orig.x + dx; p.y = orig.y + dy;
         if (orig.inX !== undefined) { p.inX = orig.inX + dx; p.inY = orig.inY + dy; }
         if (orig.outX !== undefined) { p.outX = orig.outX + dx; p.outY = orig.outY + dy; }
-        // 同步清除 rawD（若有內孔複合路徑在編輯節點後以即時 points 渲染）
-        if (obj.rawD) delete obj.rawD;
         this.vs.renderArtwork();
         this.renderOverlays();
         return;
@@ -1068,7 +1113,9 @@ window.VS.modules.tools = {
       if (ds.mode === 'dragKnob') {
         const obj = s.shapes.find(item => item.id === ds.shapeId);
         if (!obj) return;
-        const p = obj.points[ds.ptIdx];
+        const ptsList = this.getShapePointLists(obj);
+        const targetPts = ptsList[ds.subIdx] || obj.points;
+        const p = targetPts[ds.ptIdx];
         if (ds.dir === 'in') {
           p.inX = pt.x; p.inY = pt.y;
           if (!e.altKey) { p.outX = p.x - (pt.x - p.x); p.outY = p.y - (pt.y - p.y); }
@@ -1076,7 +1123,6 @@ window.VS.modules.tools = {
           p.outX = pt.x; p.outY = pt.y;
           if (!e.altKey) { p.inX = p.x - (pt.x - p.x); p.inY = p.y - (pt.y - p.y); }
         }
-        if (obj.rawD) delete obj.rawD;
         this.vs.renderArtwork();
         this.renderOverlays();
         return;
@@ -1085,16 +1131,22 @@ window.VS.modules.tools = {
       if (ds.mode === 'dragCorner') {
         const obj = s.shapes.find(item => item.id === ds.shapeId);
         if (!obj) return;
-        obj.points = JSON.parse(JSON.stringify(ds.origPoints));
+        const ptsList = this.getShapePointLists(obj);
+        const freshPts = JSON.parse(JSON.stringify(ds.origPoints));
         const radius = Math.hypot(pt.x - ds.startPt.x, pt.y - ds.startPt.y);
         if (e.shiftKey) {
-          for (let i = obj.points.length - 1; i >= 0; i--) {
-            this.applyCornerRadiusToPoint(obj, i, radius);
+          for (let i = freshPts.length - 1; i >= 0; i--) {
+            this.applyCornerRadiusToPoint(freshPts, i, obj.closed, radius);
           }
         } else {
-          this.applyCornerRadiusToPoint(obj, ds.ptIdx, radius);
+          this.applyCornerRadiusToPoint(freshPts, ds.ptIdx, obj.closed, radius);
         }
-        if (obj.rawD) delete obj.rawD;
+        if (obj.subPaths && obj.subPaths.length > 0) {
+          obj.subPaths[ds.subIdx] = freshPts;
+          if (ds.subIdx === 0) obj.points = freshPts;
+        } else {
+          obj.points = freshPts;
+        }
         this.vs.renderArtwork();
         this.renderOverlays();
         return;
@@ -1220,7 +1272,7 @@ window.VS.modules.tools = {
     }
     const newPath = {
       id: this.vs.genId('path'), type: 'path', name: `鋼筆路徑 ${this.vs.idCounter}`,
-      points: s.penPath.points, closed,
+      points: s.penPath.points, subPaths: [s.penPath.points], closed,
       fill: closed ? s.currentFill : 'none',
       stroke: s.currentStroke, strokeWidth: s.currentStrokeWidth,
       opacity: 1, dashed: false, visible: true, locked: false

@@ -30,3 +30,38 @@ VectorStudio/
     ├── shortcuts.js    # Adobe Illustrator 快捷鍵系統與鍵盤事件監聽
     ├── io.js           # .vsai 專案工作檔儲存/開啟、SVG/點陣圖置入、多工作區勾選匯出與進度條 (SVG/PDF/PNG/JPG/WebP + ZIP)
     └── draft.js        # IndexedDB 自動暫存草稿恢復機制
+
+window.VS.state = {
+  tool: 'select',              // 目前工具: 'select' | 'direct' | 'pen' | 'pen-add' | 'pen-del' | 'anchor-convert' | 'pencil' | 'shapebuilder' | 'line' | 'rect' | 'ellipse' | 'star' | 'text' | 'gradient' | 'eyedropper' | 'artboard' | 'hand' | 'zoom'
+  spacePanning: false,         // 空白鍵暫時平移狀態
+  ctrlTempSelect: false,
+  shapes: [],                  // 畫布所有物件陣列（幾何、路徑、文字、點陣圖）
+  selectedIds: [],             // 目前選取的物件 ID 陣列
+  keyObjectId: null,           // 對齊關鍵物件 ID
+  isolatedGroupId: null,       // 隔離編輯模式中的群組/遮罩 ID
+  outlineView: false,          // Ctrl+Y 外框線骨架檢視模式
+  activeColorTarget: 'fill',   // 'fill' | 'stroke'
+  currentFill: '#2680eb',
+  currentStroke: '#000000',
+  currentStrokeWidth: 2,
+  zoom: 1,
+  panX: 80,
+  panY: 40,
+  artboards: [
+    { id: 'ab_1', name: '工作區域 1', x: 0, y: 0, width: 794, height: 1123 }
+  ],
+  activeArtboardId: 'ab_1',
+  artboardW: 794,
+  artboardH: 1123,
+  unit: 'mm',                  // 'mm' | 'px' (96 DPI: 1mm = 3.7795275591px)
+  showBleed: false,            // 3mm 印刷出血線顯示開關
+  showRulers: true,            // 上方/左側動態尺標顯示開關
+  smartGuides: true,           // 智慧吸附參考線開關
+  userGuides: [],              // 使用者從尺標拉出的參考線 { id, axis: 'x'|'y', pos }
+  swatches: [...],             // 全域色票陣列
+  history: [],                 // JSON 字串快照堆疊（最多 50 步）
+  historyIndex: -1,
+  lastTransform: null,         // { dx, dy } 供 Ctrl+D 再次變形複製
+  penPath: null,
+  selectedAnchor: null         // { shapeId, subIdx, pointIndex }
+};

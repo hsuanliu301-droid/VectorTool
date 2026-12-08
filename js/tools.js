@@ -1,7 +1,8 @@
-// ===== 繪圖工具、工作區域編輯、即時圓角小圓點、形狀建立程式與路徑管理員 (tools.js) =====
+// ===== 繪圖工具、鋼筆增減與轉換錨點、工作區域編輯、即時圓角小圓點與形狀建立程式 (tools.js) =====
 window.VS.modules.tools = {
   dragSession: null,
   hoverPt: null,
+  nearestAddHit: null, // { shapeId, subIdx, segIdx, t, x, y } 供增加錨點工具即時預覽
 
   init(vs) {
     this.vs = vs;
@@ -15,17 +16,37 @@ window.VS.modules.tools = {
       this.finishPenPath(false);
     }
     s.tool = toolName;
+    this.nearestAddHit = null;
     document.querySelectorAll('.tool-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.tool === toolName);
     });
-    this.vs.dom.viewport.style.cursor = toolName === 'hand' ? 'grab' : (toolName === 'zoom' ? 'zoom-in' : 'default');
+    const cursorMap = {
+      hand: 'grab',
+      zoom: 'zoom-in',
+      'pen-add': 'copy',
+      'pen-del': 'not-allowed',
+      'anchor-convert': 'crosshair'
+    };
+    this.vs.dom.viewport.style.cursor = cursorMap[toolName] || 'default';
     const names = {
-      select: '選取工具 (V)', direct: '直接選取工具 (A)', pen: '鋼筆工具 (P)',
-      pencil: '鉛筆工具 (N)', shapebuilder: '形狀建立程式 (Shift+M)',
-      line: '線段工具 (\\)', rect: '矩形工具 (M)', ellipse: '橢圓工具 (L)',
-      star: '星形工具', text: '文字工具 (T)', gradient: '漸層工具 (G)',
-      eyedropper: '滴管工具 (I)', artboard: '工作區域工具 (Shift+O) — 拖曳縮放或 Alt+拖曳複製畫板',
-      hand: '手形工具 (H)', zoom: '縮放工具 (Z)'
+      select: '選取工具 (V)',
+      direct: '直接選取工具 (A) — 編輯錨點、貝茲桿與即時圓角小圓點',
+      pen: '鋼筆工具 (P) — 點擊加點、拖曳拉弧、Alt點擊收起手柄',
+      'pen-add': '增加錨點工具 (+) — 移到路徑線段上點擊即可無損插入新錨點',
+      'pen-del': '刪除錨點工具 (-) — 點擊路徑上的既有錨點將其移除',
+      'anchor-convert': '錨點轉換工具 (Shift+C) — 點擊轉尖角 / 拖曳拉出平滑弧線 / 拖曳單側把手',
+      pencil: '鉛筆工具 (N) — 自由手繪平滑路徑',
+      shapebuilder: '形狀建立程式 (Shift+M)',
+      line: '線段工具 (\\)',
+      rect: '矩形工具 (M)',
+      ellipse: '橢圓工具 (L)',
+      star: '星形工具',
+      text: '文字工具 (T)',
+      gradient: '漸層工具 (G)',
+      eyedropper: '滴管工具 (I)',
+      artboard: '工作區域工具 (Shift+O) — 拖曳縮放或 Alt+拖曳複製畫板',
+      hand: '手形工具 (H)',
+      zoom: '縮放工具 (Z)'
     };
     document.getElementById('statusTool').textContent = `工具: ${names[toolName] || toolName}`;
     this.vs.renderAll();
@@ -66,11 +87,131 @@ window.VS.modules.tools = {
     return s;
   },
 
-  // 取得路徑物件中的所有子路徑列表（相容單一路徑 points 與多圈外框字 subPaths）
   getShapePointLists(shape) {
     if (shape.subPaths && shape.subPaths.length > 0) return shape.subPaths;
     if (shape.points && shape.points.length > 0) return [shape.points];
     return [];
+  },
+
+  // ===== 三次貝茲曲線求值與 De Casteljau 無損拆分演算法 (供增加錨點 + 使用) =====
+  evalCubicBezier(p0, p1, p2, p3, t) {
+    const mt = 1 - t;
+    return {
+      x: mt * mt * mt * p0.x + 3 * mt * mt * t * p1.x + 3 * mt * t * t * p2.x + t * t * t * p3.x,
+      y: mt * mt * mt * p0.y + 3 * mt * mt * t * p1.y + 3 * mt * t * t * p2.y + t * t * t * p3.y
+    };
+  },
+
+  findNearestPointOnEditablePaths(pt) {
+    const s = this.vs.state;
+    const maxDist = 10 / s.zoom;
+    let best = null;
+    let bestDist = maxDist;
+
+    // 優先搜尋已選取的路徑；若未選取則搜尋畫布上所有可編輯路徑
+    const candidateShapes = s.selectedIds.length > 0
+      ? s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'path' && !item.locked && item.visible)
+      : s.shapes.filter(item => item.type === 'path' && !item.locked && item.visible);
+
+    candidateShapes.forEach(shape => {
+      const lists = this.getShapePointLists(shape);
+      lists.forEach((pts, subIdx) => {
+        const n = pts.length;
+        if (n < 2) return;
+        const segCount = shape.closed ? n : n - 1;
+        for (let i = 0; i < segCount; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % n];
+          const p0 = { x: a.x, y: a.y };
+          const p1 = { x: a.outX !== undefined ? a.outX : a.x, y: a.outY !== undefined ? a.outY : a.y };
+          const p2 = { x: b.inX !== undefined ? b.inX : b.x, y: b.inY !== undefined ? b.inY : b.y };
+          const p3 = { x: b.x, y: b.y };
+
+          // 採樣 24 等分尋找最近投影點
+          for (let step = 1; step < 24; step++) {
+            const t = step / 24;
+            const q = this.evalCubicBezier(p0, p1, p2, p3, t);
+            const d = Math.hypot(pt.x - q.x, pt.y - q.y);
+            if (d < bestDist) {
+              bestDist = d;
+              best = { shapeId: shape.id, subIdx, segIdx: i, t, x: q.x, y: q.y };
+            }
+          }
+        }
+      });
+    });
+
+    return best;
+  },
+
+  insertAnchorAtHit(hit) {
+    if (!hit) return false;
+    const s = this.vs.state;
+    const shape = s.shapes.find(item => item.id === hit.shapeId);
+    if (!shape || shape.type !== 'path') return false;
+
+    const lists = this.getShapePointLists(shape);
+    const pts = lists[hit.subIdx];
+    if (!pts || pts.length < 2) return false;
+
+    const n = pts.length;
+    const i = hit.segIdx;
+    const nextIdx = (i + 1) % n;
+    const a = pts[i];
+    const b = pts[nextIdx];
+    const t = hit.t;
+
+    const p0 = { x: a.x, y: a.y };
+    const p1 = { x: a.outX !== undefined ? a.outX : a.x, y: a.outY !== undefined ? a.outY : a.y };
+    const p2 = { x: b.inX !== undefined ? b.inX : b.x, y: b.inY !== undefined ? b.inY : b.y };
+    const p3 = { x: b.x, y: b.y };
+
+    const lerp = (u, v) => ({ x: u.x + (v.x - u.x) * t, y: u.y + (v.y - u.y) * t });
+    const q0 = lerp(p0, p1);
+    const q1 = lerp(p1, p2);
+    const q2 = lerp(p2, p3);
+    const r0 = lerp(q0, q1);
+    const r1 = lerp(q1, q2);
+    const mid = lerp(r0, r1);
+
+    a.outX = q0.x;
+    a.outY = q0.y;
+    b.inX = q2.x;
+    b.inY = q2.y;
+
+    const newPt = {
+      x: mid.x,
+      y: mid.y,
+      inX: r0.x,
+      inY: r0.y,
+      outX: r1.x,
+      outY: r1.y
+    };
+
+    const insertPos = i + 1;
+    pts.splice(insertPos, 0, newPt);
+    if (hit.subIdx === 0) shape.points = pts;
+    s.selectedIds = [shape.id];
+    s.selectedAnchor = { shapeId: shape.id, subIdx: hit.subIdx, pointIndex: insertPos };
+    return true;
+  },
+
+  deleteAnchorAt(shapeId, subIdx, ptIdx) {
+    const s = this.vs.state;
+    const shape = s.shapes.find(item => item.id === shapeId);
+    if (!shape || shape.type !== 'path') return false;
+    const lists = this.getShapePointLists(shape);
+    const pts = lists[subIdx];
+    if (!pts) return false;
+
+    if (pts.length <= 2) {
+      alert('路徑至少需保留 2 個錨點（若要刪除整個物件請使用選取工具 V 按 Delete）。');
+      return false;
+    }
+    pts.splice(ptIdx, 1);
+    if (subIdx === 0) shape.points = pts;
+    s.selectedAnchor = null;
+    return true;
   },
 
   getCornerBisector(points, idx, closed) {
@@ -124,7 +265,7 @@ window.VS.modules.tools = {
     points.splice(idx, 1, pStart, pEnd);
   },
 
-  // ===== 渲染互動覆蓋層 (工作區域控制點 / 選取框 / 錨點 / 貝茲桿 / 圓角小圓點) =====
+  // ===== 渲染互動覆蓋層 =====
   renderOverlays() {
     const layer = this.vs.dom.overlayLayer;
     layer.innerHTML = '';
@@ -244,8 +385,9 @@ window.VS.modules.tools = {
       }
     }
 
-    // 3. 直接選取工具 (A)：顯示所有子路徑（含內孔與外框）的錨點、貝茲曲線控制桿 + 即時圓角小圓點
-    if (activeTool === 'direct' && s.selectedIds.length > 0) {
+    // 3. 直接選取工具 (A) / 增加錨點 (+) / 刪除錨點 (-) / 錨點轉換 (Shift+C)
+    const isNodeEditingTool = ['direct', 'pen-add', 'pen-del', 'anchor-convert'].includes(activeTool);
+    if (isNodeEditingTool && s.selectedIds.length > 0) {
       s.selectedIds.forEach(id => {
         const shape = s.shapes.find(item => item.id === id);
         if (!shape || shape.type !== 'path') return;
@@ -257,7 +399,7 @@ window.VS.modules.tools = {
           outline.setAttribute('d', this.vs.buildPathD(pts, shape.closed));
           outline.setAttribute('fill', 'none');
           outline.setAttribute('stroke', '#2680eb');
-          outline.setAttribute('stroke-width', 1 * invZ);
+          outline.setAttribute('stroke-width', 1.1 * invZ);
           outline.setAttribute('pointer-events', 'none');
           layer.appendChild(outline);
 
@@ -271,35 +413,39 @@ window.VS.modules.tools = {
               this.drawBezierHandles(pt, invZ, shape.id, subIdx, idx);
             }
 
-            const cornerInfo = this.getCornerBisector(pts, idx, shape.closed);
-            if (cornerInfo && cornerInfo.maxRadius > 3) {
-              const offset = Math.min(16 * invZ, cornerInfo.maxRadius * 0.7);
-              const cx = pt.x + cornerInfo.bx * offset;
-              const cy = pt.y + cornerInfo.by * offset;
+            if (activeTool === 'direct') {
+              const cornerInfo = this.getCornerBisector(pts, idx, shape.closed);
+              if (cornerInfo && cornerInfo.maxRadius > 3) {
+                const offset = Math.min(16 * invZ, cornerInfo.maxRadius * 0.7);
+                const cx = pt.x + cornerInfo.bx * offset;
+                const cy = pt.y + cornerInfo.by * offset;
 
-              const cRing = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-              cRing.setAttribute('cx', cx); cRing.setAttribute('cy', cy);
-              cRing.setAttribute('r', 5 * invZ);
-              cRing.setAttribute('class', 'corner-widget');
-              cRing.setAttribute('stroke-width', 1.2 * invZ);
-              cRing.dataset.cornerShape = shape.id;
-              cRing.dataset.cornerSub = subIdx;
-              cRing.dataset.cornerIdx = idx;
-              layer.appendChild(cRing);
+                const cRing = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                cRing.setAttribute('cx', cx); cRing.setAttribute('cy', cy);
+                cRing.setAttribute('r', 5 * invZ);
+                cRing.setAttribute('class', 'corner-widget');
+                cRing.setAttribute('stroke-width', 1.2 * invZ);
+                cRing.dataset.cornerShape = shape.id;
+                cRing.dataset.cornerSub = subIdx;
+                cRing.dataset.cornerIdx = idx;
+                layer.appendChild(cRing);
 
-              const cDot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-              cDot.setAttribute('cx', cx); cDot.setAttribute('cy', cy);
-              cDot.setAttribute('r', 1.6 * invZ);
-              cDot.setAttribute('class', 'corner-widget-dot');
-              layer.appendChild(cDot);
+                const cDot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                cDot.setAttribute('cx', cx); cDot.setAttribute('cy', cy);
+                cDot.setAttribute('r', 1.6 * invZ);
+                cDot.setAttribute('class', 'corner-widget-dot');
+                layer.appendChild(cDot);
+              }
             }
 
-            const sz = 7 * invZ;
+            const sz = (activeTool === 'pen-del' ? 8.5 : 7) * invZ;
             const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
             anchor.setAttribute('x', pt.x - sz / 2); anchor.setAttribute('y', pt.y - sz / 2);
             anchor.setAttribute('width', sz); anchor.setAttribute('height', sz);
             anchor.setAttribute('class', 'anchor-point' + (isSelPt ? ' active-pt' : ''));
-            anchor.setAttribute('stroke-width', 1.3 * invZ);
+            if (activeTool === 'pen-del') anchor.style.stroke = '#ff3b30';
+            if (activeTool === 'anchor-convert') anchor.style.stroke = '#ff9a00';
+            anchor.setAttribute('stroke-width', 1.4 * invZ);
             anchor.dataset.anchorShape = shape.id;
             anchor.dataset.anchorSub = subIdx;
             anchor.dataset.anchorIdx = idx;
@@ -307,6 +453,19 @@ window.VS.modules.tools = {
           });
         });
       });
+    }
+
+    // 增加錨點工具 (+) 即時落點預覽圓圈
+    if (activeTool === 'pen-add' && this.nearestAddHit) {
+      const h = this.nearestAddHit;
+      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.setAttribute('cx', h.x); dot.setAttribute('cy', h.y);
+      dot.setAttribute('r', 5 * invZ);
+      dot.setAttribute('fill', '#34c759');
+      dot.setAttribute('stroke', '#ffffff');
+      dot.setAttribute('stroke-width', 1.5 * invZ);
+      dot.setAttribute('pointer-events', 'none');
+      layer.appendChild(dot);
     }
 
     // 4. 漸層工具 (G) 控制線
@@ -572,6 +731,95 @@ window.VS.modules.tools = {
 
       if (activeTool === 'zoom') {
         this.zoomAt(e.clientX, e.clientY, e.altKey ? 0.8 : 1.25);
+        return;
+      }
+
+      // ===== 增加錨點工具 (+) =====
+      if (activeTool === 'pen-add') {
+        const hit = this.nearestAddHit || this.findNearestPointOnEditablePaths(pt);
+        if (hit && this.insertAnchorAtHit(hit)) {
+          this.nearestAddHit = null;
+          this.vs.pushHistory();
+          this.vs.renderAll();
+          return;
+        }
+        // 若點擊未選取的幾何圖形，先將其轉為路徑並顯示錨點
+        const hitId = this.findTopShapeAt(e.target);
+        if (hitId) {
+          const shape = s.shapes.find(item => item.id === hitId);
+          if (shape && !shape.locked && shape.type !== 'image' && shape.type !== 'text') {
+            this.convertShapeToPath(shape);
+            s.selectedIds = [shape.id];
+            this.vs.renderAll();
+          }
+        }
+        return;
+      }
+
+      // ===== 刪除錨點工具 (-) =====
+      if (activeTool === 'pen-del') {
+        if (e.target.dataset.anchorShape) {
+          const shapeId = e.target.dataset.anchorShape;
+          const subIdx = parseInt(e.target.dataset.anchorSub || '0', 10);
+          const ptIdx = parseInt(e.target.dataset.anchorIdx, 10);
+          if (this.deleteAnchorAt(shapeId, subIdx, ptIdx)) {
+            this.vs.pushHistory();
+            this.vs.renderAll();
+          }
+          return;
+        }
+        const hitId = this.findTopShapeAt(e.target);
+        if (hitId) {
+          const shape = s.shapes.find(item => item.id === hitId);
+          if (shape && !shape.locked && shape.type !== 'image' && shape.type !== 'text') {
+            this.convertShapeToPath(shape);
+            s.selectedIds = [shape.id];
+            this.vs.renderAll();
+          }
+        }
+        return;
+      }
+
+      // ===== 錨點轉換工具 (Shift + C) =====
+      if (activeTool === 'anchor-convert') {
+        // 1. 拖曳單側貝茲控制桿 -> 斷開對稱鎖定，獨立調整單邊切線
+        if (e.target.dataset.knobShape) {
+          this.dragSession = {
+            mode: 'convertKnobSingle',
+            shapeId: e.target.dataset.knobShape,
+            subIdx: parseInt(e.target.dataset.knobSub || '0', 10),
+            ptIdx: parseInt(e.target.dataset.knobIdx, 10),
+            dir: e.target.dataset.knobDir
+          };
+          return;
+        }
+        // 2. 點擊或拖曳錨點 -> 點擊一下轉尖角；拖曳則拉出對稱平滑控制柄
+        if (e.target.dataset.anchorShape) {
+          const shapeId = e.target.dataset.anchorShape;
+          const subIdx = parseInt(e.target.dataset.anchorSub || '0', 10);
+          const ptIdx = parseInt(e.target.dataset.anchorIdx, 10);
+          s.selectedAnchor = { shapeId, subIdx, pointIndex: ptIdx };
+          this.dragSession = {
+            mode: 'convertAnchor',
+            shapeId,
+            subIdx,
+            ptIdx,
+            startPt: pt,
+            dragged: false
+          };
+          this.renderOverlays();
+          return;
+        }
+        // 3. 點擊物件選取並顯示所有錨點
+        const hitId = this.findTopShapeAt(e.target);
+        if (hitId) {
+          const shape = s.shapes.find(item => item.id === hitId);
+          if (shape && !shape.locked && shape.type !== 'image' && shape.type !== 'text') {
+            this.convertShapeToPath(shape);
+            s.selectedIds = [shape.id];
+            this.vs.renderAll();
+          }
+        }
         return;
       }
 
@@ -882,16 +1130,55 @@ window.VS.modules.tools = {
       const unitFn = this.vs.modules.artboard ? (v) => this.vs.modules.artboard.pxToUnit(v) : Math.round;
       document.getElementById('statusCoords').textContent = `X: ${unitFn(pt.x)} ${s.unit}, Y: ${unitFn(pt.y)} ${s.unit}`;
 
-      if (s.tool === 'pen' && s.penPath && !this.dragSession) {
-        this.renderOverlays();
+      if (!this.dragSession) {
+        if (s.tool === 'pen' && s.penPath) {
+          this.renderOverlays();
+        } else if (s.tool === 'pen-add') {
+          this.nearestAddHit = this.findNearestPointOnEditablePaths(pt);
+          this.renderOverlays();
+        }
+        return;
       }
-      if (!this.dragSession) return;
 
       const ds = this.dragSession;
       if (ds.mode === 'pan') {
         s.panX = ds.px + (e.clientX - ds.sx);
         s.panY = ds.py + (e.clientY - ds.sy);
         this.vs.updateTransform();
+        return;
+      }
+
+      // 錨點轉換工具：拖曳單側控制桿（斷開對稱）
+      if (ds.mode === 'convertKnobSingle') {
+        const obj = s.shapes.find(item => item.id === ds.shapeId);
+        if (!obj) return;
+        const ptsList = this.getShapePointLists(obj);
+        const targetPts = ptsList[ds.subIdx] || obj.points;
+        const p = targetPts[ds.ptIdx];
+        if (ds.dir === 'in') { p.inX = pt.x; p.inY = pt.y; }
+        else { p.outX = pt.x; p.outY = pt.y; }
+        ds.dragged = true;
+        this.vs.renderArtwork();
+        this.renderOverlays();
+        return;
+      }
+
+      // 錨點轉換工具：拖曳錨點拉出對稱平滑控制柄
+      if (ds.mode === 'convertAnchor') {
+        const dist = Math.hypot(pt.x - ds.startPt.x, pt.y - ds.startPt.y);
+        if (dist > 2 / s.zoom) {
+          const obj = s.shapes.find(item => item.id === ds.shapeId);
+          if (!obj) return;
+          const ptsList = this.getShapePointLists(obj);
+          const targetPts = ptsList[ds.subIdx] || obj.points;
+          const p = targetPts[ds.ptIdx];
+          const dx = pt.x - p.x, dy = pt.y - p.y;
+          p.outX = p.x + dx; p.outY = p.y + dy;
+          p.inX = p.x - dx; p.inY = p.y - dy;
+          ds.dragged = true;
+          this.vs.renderArtwork();
+          this.renderOverlays();
+        }
         return;
       }
 
@@ -1131,7 +1418,6 @@ window.VS.modules.tools = {
       if (ds.mode === 'dragCorner') {
         const obj = s.shapes.find(item => item.id === ds.shapeId);
         if (!obj) return;
-        const ptsList = this.getShapePointLists(obj);
         const freshPts = JSON.parse(JSON.stringify(ds.origPoints));
         const radius = Math.hypot(pt.x - ds.startPt.x, pt.y - ds.startPt.y);
         if (e.shiftKey) {
@@ -1172,7 +1458,24 @@ window.VS.modules.tools = {
       const ds = this.dragSession;
       this.vs.dom.guidesLayer.innerHTML = '';
 
-      if (ds.mode === 'resizeArtboard' || (ds.mode === 'moveArtboard' && ds.moved)) {
+      if (ds.mode === 'convertAnchor') {
+        // 若未拖曳（純點擊），收回該錨點的貝茲控制柄轉為銳利尖角
+        if (!ds.dragged) {
+          const obj = this.vs.state.shapes.find(item => item.id === ds.shapeId);
+          if (obj) {
+            const ptsList = this.getShapePointLists(obj);
+            const targetPts = ptsList[ds.subIdx] || obj.points;
+            const p = targetPts[ds.ptIdx];
+            if (p) {
+              delete p.inX; delete p.inY;
+              delete p.outX; delete p.outY;
+            }
+          }
+        }
+        this.vs.pushHistory();
+      } else if (ds.mode === 'convertKnobSingle') {
+        this.vs.pushHistory();
+      } else if (ds.mode === 'resizeArtboard' || (ds.mode === 'moveArtboard' && ds.moved)) {
         document.getElementById('selArtPreset').value = 'CUSTOM';
         this.vs.pushHistory();
       } else if (ds.mode === 'createArtboard') {
@@ -1222,7 +1525,6 @@ window.VS.modules.tools = {
       this.vs.renderAll();
     });
 
-    // 在 window 捕獲階段第一時間攔截畫布區滾輪事件，徹底防止 Ctrl+滾輪 觸發瀏覽器網頁縮放
     window.addEventListener('wheel', (e) => {
       const container = document.getElementById('canvasContainer');
       if (!container || !container.contains(e.target)) return;

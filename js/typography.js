@@ -602,7 +602,26 @@ window.VS.modules.typography = {
     this.vs.renderAll();
   },
 
-  // 文字建立外框 (Ctrl + Shift + O) — 拆分為同群組的獨立可編輯字元路徑，並支援 A 工具編輯貝茲錨點
+  // 計算封閉多邊形的簡易包圍盒（用於自動判斷內孔是否包含於外框內）
+  getPtsBBox(pts) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    pts.forEach(p => {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    });
+    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY, area: (maxX - minX) * (maxY - minY) };
+  },
+
+  isBoxInside(inner, outer) {
+    return inner.x > outer.x + 0.5 &&
+           inner.y > outer.y + 0.5 &&
+           (inner.x + inner.width) < (outer.x + outer.width - 0.5) &&
+           (inner.y + inner.height) < (outer.y + outer.height - 0.5);
+  },
+
+  // 文字建立外框 (Ctrl + Shift + O) — 每個字元轉為獨立、可直接用 V 單選、用 A 拉節點的標準貝茲路徑
   async convertTextToOutlines() {
     const s = this.vs.state;
     const textObjs = s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'text');
@@ -667,60 +686,107 @@ window.VS.modules.typography = {
         });
       }
 
-      const validChars = charItems.filter(item => item.path && item.path.commands && item.path.commands.length > 0);
-      if (validChars.length === 0) continue;
-
-      const groupId = validChars.length > 1 ? this.vs.genId('grp') : null;
       const createdShapesForThisText = [];
 
-      validChars.forEach(({ ch, path }) => {
-        const svgPathD = path.toPathData(2);
-        const bbox = path.getBoundingBox();
+      charItems.forEach(({ ch, path }) => {
+        if (!path || !path.commands || path.commands.length === 0) return;
         const subPaths = this.opentypeCommandsToSubPaths(path.commands);
-        const isSingleContour = subPaths.length === 1;
+        if (subPaths.length === 0) return;
 
-        const charShape = {
-          id: this.vs.genId('path'),
-          type: 'path',
-          name: `外框字元: ${ch}`,
-          groupId: groupId,
-          rawD: isSingleContour ? null : svgPathD,
-          points: isSingleContour ? subPaths[0] : [],
-          subPaths: subPaths,
-          cachedBBox: {
-            x: bbox.x1,
-            y: bbox.y1,
-            width: Math.max(1, bbox.x2 - bbox.x1),
-            height: Math.max(1, bbox.y2 - bbox.y1)
-          },
-          closed: true,
-          rotation: tObj.rotation || 0,
-          fill: tObj.fill,
-          stroke: tObj.stroke,
-          strokeWidth: tObj.strokeWidth,
-          fillRule: 'nonzero',
-          opacity: tObj.opacity ?? 1,
-          dashed: false,
-          visible: true,
-          locked: false
-        };
+        // 篩選有效輪廓並依面積由大到小排序，識別外框與內孔（如「口」、「日」、「A」、「O」）
+        const contours = subPaths
+          .filter(pts => pts && pts.length >= 2)
+          .map(pts => ({ pts, box: this.getPtsBBox(pts), used: false }))
+          .sort((a, b) => b.box.area - a.box.area);
 
-        createdShapesForThisText.push(charShape);
-        newlyCreatedIds.push(charShape.id);
+        const finalPieces = []; // 每項為 { pts, rawD }
+
+        for (let i = 0; i < contours.length; i++) {
+          if (contours[i].used) continue;
+          const outer = contours[i];
+          outer.used = true;
+
+          // 找出所有落在此輪廓內部的孔洞
+          const holes = [];
+          for (let j = i + 1; j < contours.length; j++) {
+            if (!contours[j].used && this.isBoxInside(contours[j].box, outer.box)) {
+              contours[j].used = true;
+              holes.push(contours[j].pts);
+            }
+          }
+
+          if (holes.length > 0 && window.paper) {
+            // 透過 paper.js 將外框減去內孔，維持真正透明鏤空；同時保留 outer.pts 讓 A 工具可編輯錨點
+            try {
+              const outerPaper = new paper.Path(this.vs.buildPathD(outer.pts, true));
+              let combined = outerPaper;
+              holes.forEach(hPts => {
+                const holePaper = new paper.Path(this.vs.buildPathD(hPts, true));
+                const next = combined.subtract(holePaper);
+                combined.remove();
+                holePaper.remove();
+                combined = next;
+              });
+              const d = combined.pathData;
+              combined.remove();
+              finalPieces.push({ pts: outer.pts, rawD: d || null });
+            } catch (e) {
+              finalPieces.push({ pts: outer.pts, rawD: null });
+            }
+          } else {
+            finalPieces.push({ pts: outer.pts, rawD: null });
+          }
+        }
+
+        // 同一字元的多個獨立筆畫綁成一個小群組，方便整體拖曳或按 Ctrl+Shift+G 解散；不同字元之間完全獨立！
+        const charSubGroupId = finalPieces.length > 1 ? this.vs.genId('chargrp') : null;
+
+        finalPieces.forEach((piece, subIdx) => {
+          const b = this.getPtsBBox(piece.pts);
+          const charShape = {
+            id: this.vs.genId('path'),
+            type: 'path',
+            name: finalPieces.length > 1 ? `外框: ${ch} (筆畫${subIdx + 1})` : `外框: ${ch}`,
+            groupId: charSubGroupId,
+            points: piece.pts,
+            rawD: piece.rawD,
+            cachedBBox: { x: b.x, y: b.y, width: Math.max(1, b.width), height: Math.max(1, b.height) },
+            closed: true,
+            rotation: tObj.rotation || 0,
+            fill: tObj.fill,
+            stroke: tObj.stroke,
+            strokeWidth: tObj.strokeWidth,
+            fillRule: 'evenodd',
+            opacity: tObj.opacity ?? 1,
+            dashed: false,
+            visible: true,
+            locked: false
+          };
+          createdShapesForThisText.push(charShape);
+          newlyCreatedIds.push(charShape.id);
+        });
       });
 
-      const idx = s.shapes.findIndex(item => item.id === tObj.id);
-      s.shapes.splice(idx, 1, ...createdShapesForThisText);
+      if (createdShapesForThisText.length > 0) {
+        const idx = s.shapes.findIndex(item => item.id === tObj.id);
+        s.shapes.splice(idx, 1, ...createdShapesForThisText);
+      }
     }
 
     if (newlyCreatedIds.length > 0) {
-      s.selectedIds = newlyCreatedIds;
+      // 選取第一個字的筆畫群組，讓使用者一眼看到每個字已獨立拆分可單獨選取
+      const firstShape = s.shapes.find(item => item.id === newlyCreatedIds[0]);
+      if (firstShape && firstShape.groupId) {
+        s.selectedIds = s.shapes.filter(item => item.groupId === firstShape.groupId).map(item => item.id);
+      } else {
+        s.selectedIds = [newlyCreatedIds[0]];
+      }
       this.vs.pushHistory();
       this.vs.renderAll();
     }
   },
 
-  // 將 opentype.js 指令 (M / L / C / Q / Z) 轉換為標準貝茲錨點陣列
+  // 將 opentype.js 指令 (M / L / C / Q / Z) 轉換為與鋼筆工具完全相同的標準貝茲錨點陣列
   opentypeCommandsToSubPaths(commands) {
     const subPaths = [];
     let current = [];
@@ -728,7 +794,7 @@ window.VS.modules.typography = {
 
     for (const cmd of commands) {
       if (cmd.type === 'M') {
-        if (current.length > 0) subPaths.push(current);
+        if (current.length > 1) subPaths.push(current);
         startPt = { x: cmd.x, y: cmd.y };
         current = [{ x: cmd.x, y: cmd.y }];
       } else if (cmd.type === 'L') {
@@ -770,18 +836,20 @@ window.VS.modules.typography = {
         if (current.length > 1 && startPt) {
           const last = current[current.length - 1];
           if (Math.hypot(last.x - startPt.x, last.y - startPt.y) < 0.05) {
-            current[0].inX = last.inX;
-            current[0].inY = last.inY;
+            if (last.inX !== undefined) {
+              current[0].inX = last.inX;
+              current[0].inY = last.inY;
+            }
             current.pop();
           }
         }
-        if (current.length > 0) {
+        if (current.length > 1) {
           subPaths.push(current);
-          current = [];
         }
+        current = [];
       }
     }
-    if (current.length > 0) subPaths.push(current);
+    if (current.length > 1) subPaths.push(current);
     return subPaths;
   },
 

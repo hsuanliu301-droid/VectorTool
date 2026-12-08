@@ -31,36 +31,8 @@ window.VS.modules.tools = {
     this.vs.renderAll();
   },
 
-  // 將基本幾何或複合外框字轉為可編輯貝茲路徑
+  // 將基本幾何轉為可編輯貝茲路徑
   convertShapeToPath(s) {
-    // 若為帶有內孔的複合外框字元（如「口」、「日」、「A」、「O」），展開為可編輯的獨立子路徑群組並保持中空
-    if (s.type === 'path' && s.subPaths && s.subPaths.length > 1 && (!s.points || s.points.length === 0)) {
-      const shapes = this.vs.state.shapes;
-      const idx = shapes.findIndex(item => item.id === s.id);
-      if (idx !== -1) {
-        const subGroupId = s.groupId || this.vs.genId('grp');
-        const expanded = s.subPaths.map((pts, i) => ({
-          id: i === 0 ? s.id : this.vs.genId('path'),
-          type: 'path',
-          name: `${s.name} (筆畫 ${i + 1})`,
-          groupId: subGroupId,
-          points: pts,
-          closed: true,
-          rotation: s.rotation || 0,
-          fill: i === 0 ? s.fill : '#ffffff',
-          stroke: s.stroke,
-          strokeWidth: s.strokeWidth,
-          fillRule: 'evenodd',
-          opacity: s.opacity ?? 1,
-          dashed: false,
-          visible: true,
-          locked: false
-        }));
-        shapes.splice(idx, 1, ...expanded);
-        return expanded[0];
-      }
-    }
-
     if (s.type === 'path') return s;
     const pts = [];
     if (s.type === 'rect') {
@@ -582,7 +554,7 @@ window.VS.modules.tools = {
         return;
       }
 
-      // ===== 工作區域工具 (Shift + O)：縮放大小 / 移動 / Alt+拖曳複製 / 框選新建 =====
+      // ===== 工作區域工具 (Shift + O) =====
       if (activeTool === 'artboard') {
         const ab = this.vs.getActiveArtboard();
 
@@ -716,8 +688,13 @@ window.VS.modules.tools = {
         if (hitId) {
           const shape = s.shapes.find(item => item.id === hitId);
           if (shape && !shape.locked && shape.type !== 'image') {
-            const converted = this.convertShapeToPath(shape);
-            s.selectedIds = [converted.id];
+            this.convertShapeToPath(shape);
+            // 若為外框字的多筆畫群組，同時亮起該字所有筆畫的貝茲錨點方便編輯
+            if (shape.groupId) {
+              s.selectedIds = s.shapes.filter(item => item.groupId === shape.groupId).map(item => item.id);
+            } else {
+              s.selectedIds = [shape.id];
+            }
             s.selectedAnchor = null;
             this.vs.renderAll();
           }
@@ -1081,6 +1058,8 @@ window.VS.modules.tools = {
         p.x = orig.x + dx; p.y = orig.y + dy;
         if (orig.inX !== undefined) { p.inX = orig.inX + dx; p.inY = orig.inY + dy; }
         if (orig.outX !== undefined) { p.outX = orig.outX + dx; p.outY = orig.outY + dy; }
+        // 同步清除 rawD（若有內孔複合路徑在編輯節點後以即時 points 渲染）
+        if (obj.rawD) delete obj.rawD;
         this.vs.renderArtwork();
         this.renderOverlays();
         return;
@@ -1097,6 +1076,7 @@ window.VS.modules.tools = {
           p.outX = pt.x; p.outY = pt.y;
           if (!e.altKey) { p.inX = p.x - (pt.x - p.x); p.inY = p.y - (pt.y - p.y); }
         }
+        if (obj.rawD) delete obj.rawD;
         this.vs.renderArtwork();
         this.renderOverlays();
         return;
@@ -1114,6 +1094,7 @@ window.VS.modules.tools = {
         } else {
           this.applyCornerRadiusToPoint(obj, ds.ptIdx, radius);
         }
+        if (obj.rawD) delete obj.rawD;
         this.vs.renderArtwork();
         this.renderOverlays();
         return;
@@ -1198,15 +1179,12 @@ window.VS.modules.tools = {
       e.stopPropagation();
 
       if (e.altKey) {
-        // Alt + 滾輪 = 以滑鼠游標為中心放大縮小
         this.zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 0.89);
       } else if (e.ctrlKey || e.metaKey) {
-        // Ctrl + 滾輪 = 畫布左右水平捲動
         const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
         s.panX -= delta;
         this.vs.updateTransform();
       } else {
-        // 直接滾輪 = 上下垂直捲動
         s.panX -= e.deltaX;
         s.panY -= e.deltaY;
         this.vs.updateTransform();

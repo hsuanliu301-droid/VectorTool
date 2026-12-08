@@ -40,7 +40,6 @@ window.VS = {
 
   idCounter: 1,
   genId(prefix = 'obj') {
-    // 結合時間戳末碼與遞增計數，徹底避免重整或草稿還原後產生重複 ID
     return `${prefix}_${Date.now().toString(36)}_${this.idCounter++}`;
   },
 
@@ -82,7 +81,6 @@ window.VS = {
       s.artboards = [{ id: 'ab_1', name: '工作區域 1', x: 0, y: 0, width: s.artboardW || 794, height: s.artboardH || 1123 }];
       s.activeArtboardId = 'ab_1';
     }
-    // 修復重複 ID 保護：確保每個工作區都有唯一 ID
     const seenIds = new Set();
     s.artboards.forEach((ab, i) => {
       if (!ab.id || seenIds.has(ab.id)) {
@@ -121,7 +119,6 @@ window.VS = {
     this.updateTransform();
   },
 
-  // 將鏡頭視角平移置中到指定工作區域（下拉選單切換畫板時呼叫）
   focusArtboard(ab) {
     if (!ab || !this.dom.viewport) return;
     const rect = this.dom.viewport.getBoundingClientRect();
@@ -210,14 +207,19 @@ window.VS = {
       };
     }
     if (s.type === 'path') {
-      if (s.rawD && (!s.points || s.points.length === 0)) {
+      const allPointLists = (s.subPaths && s.subPaths.length > 0)
+        ? s.subPaths
+        : (s.points && s.points.length > 0 ? [s.points] : []);
+
+      if (allPointLists.length === 0) {
         return s.cachedBBox || { x: 0, y: 0, width: 100, height: 100 };
       }
-      if (!s.points || s.points.length === 0) return { x: 0, y: 0, width: 0, height: 0 };
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      s.points.forEach(p => {
-        [p.x, p.inX, p.outX].forEach(vx => { if (vx !== undefined) { minX = Math.min(minX, vx); maxX = Math.max(maxX, vx); } });
-        [p.y, p.inY, p.outY].forEach(vy => { if (vy !== undefined) { minY = Math.min(minY, vy); maxY = Math.max(maxY, vy); } });
+      allPointLists.forEach(pts => {
+        pts.forEach(p => {
+          [p.x, p.inX, p.outX].forEach(vx => { if (vx !== undefined) { minX = Math.min(minX, vx); maxX = Math.max(maxX, vx); } });
+          [p.y, p.inY, p.outY].forEach(vy => { if (vy !== undefined) { minY = Math.min(minY, vy); maxY = Math.max(maxY, vy); } });
+        });
       });
       return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
     }
@@ -270,6 +272,13 @@ window.VS = {
       d += ` C ${c1x} ${c1y}, ${c2x} ${c2y}, ${curr.x} ${curr.y} Z`;
     }
     return d;
+  },
+
+  buildShapeFullPathD(s) {
+    if (s.subPaths && s.subPaths.length > 0) {
+      return s.subPaths.map(pts => this.buildPathD(pts, s.closed !== false)).join(' ');
+    }
+    return s.rawD || this.buildPathD(s.points, s.closed);
   },
 
   buildStarPoints(x, y, w, h, spikes = 5) {
@@ -399,8 +408,9 @@ window.VS = {
       el.setAttribute('points', this.buildStarPoints(s.x, s.y, s.width, s.height));
     } else if (s.type === 'path') {
       el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      el.setAttribute('d', s.rawD || this.buildPathD(s.points, s.closed));
-      if (s.fillRule) el.setAttribute('fill-rule', s.fillRule);
+      el.setAttribute('d', this.buildShapeFullPathD(s));
+      el.setAttribute('fill-rule', s.fillRule || 'evenodd');
+      el.setAttribute('pointer-events', 'all');
     } else if (s.type === 'image') {
       if (isOutlineMode) {
         el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -494,7 +504,7 @@ window.VS = {
       if (s.shapes.some(t => t.pathRefId === item.id)) {
         const defPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
         defPath.id = `path_def_${item.id}`;
-        defPath.setAttribute('d', item.rawD || this.buildPathD(item.points, item.closed));
+        defPath.setAttribute('d', this.buildShapeFullPathD(item));
         this.dom.svgDefs.appendChild(defPath);
       }
     });

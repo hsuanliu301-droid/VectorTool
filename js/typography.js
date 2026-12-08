@@ -602,7 +602,6 @@ window.VS.modules.typography = {
     this.vs.renderAll();
   },
 
-  // 計算封閉多邊形的簡易包圍盒（用於自動判斷內孔是否包含於外框內）
   getPtsBBox(pts) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     pts.forEach(p => {
@@ -621,7 +620,7 @@ window.VS.modules.typography = {
            (inner.y + inner.height) < (outer.y + outer.height - 0.5);
   },
 
-  // 文字建立外框 (Ctrl + Shift + O) — 每個字元轉為獨立、可直接用 V 單選、用 A 拉節點的標準貝茲路徑
+  // 文字建立外框 (Ctrl + Shift + O) — 每個字元轉為獨立、可直接用 V 單選調大小、用 A 拉節點的標準貝茲路徑
   async convertTextToOutlines() {
     const s = this.vs.state;
     const textObjs = s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'text');
@@ -693,64 +692,42 @@ window.VS.modules.typography = {
         const subPaths = this.opentypeCommandsToSubPaths(path.commands);
         if (subPaths.length === 0) return;
 
-        // 篩選有效輪廓並依面積由大到小排序，識別外框與內孔（如「口」、「日」、「A」、「O」）
+        // 篩選有效輪廓並依面積由大到小排序，將孔洞綁入對應外框的 subPaths 中（evenodd 自動鏤空且保留所有錨點）
         const contours = subPaths
           .filter(pts => pts && pts.length >= 2)
           .map(pts => ({ pts, box: this.getPtsBBox(pts), used: false }))
           .sort((a, b) => b.box.area - a.box.area);
 
-        const finalPieces = []; // 每項為 { pts, rawD }
+        const finalPieces = []; // 每項為 { subPaths: [outerPts, ...holePtsList] }
 
         for (let i = 0; i < contours.length; i++) {
           if (contours[i].used) continue;
           const outer = contours[i];
           outer.used = true;
 
-          // 找出所有落在此輪廓內部的孔洞
-          const holes = [];
+          const piecePaths = [outer.pts];
           for (let j = i + 1; j < contours.length; j++) {
             if (!contours[j].used && this.isBoxInside(contours[j].box, outer.box)) {
               contours[j].used = true;
-              holes.push(contours[j].pts);
+              piecePaths.push(contours[j].pts);
             }
           }
-
-          if (holes.length > 0 && window.paper) {
-            // 透過 paper.js 將外框減去內孔，維持真正透明鏤空；同時保留 outer.pts 讓 A 工具可編輯錨點
-            try {
-              const outerPaper = new paper.Path(this.vs.buildPathD(outer.pts, true));
-              let combined = outerPaper;
-              holes.forEach(hPts => {
-                const holePaper = new paper.Path(this.vs.buildPathD(hPts, true));
-                const next = combined.subtract(holePaper);
-                combined.remove();
-                holePaper.remove();
-                combined = next;
-              });
-              const d = combined.pathData;
-              combined.remove();
-              finalPieces.push({ pts: outer.pts, rawD: d || null });
-            } catch (e) {
-              finalPieces.push({ pts: outer.pts, rawD: null });
-            }
-          } else {
-            finalPieces.push({ pts: outer.pts, rawD: null });
-          }
+          finalPieces.push({ subPaths: piecePaths });
         }
 
         // 同一字元的多個獨立筆畫綁成一個小群組，方便整體拖曳或按 Ctrl+Shift+G 解散；不同字元之間完全獨立！
         const charSubGroupId = finalPieces.length > 1 ? this.vs.genId('chargrp') : null;
 
         finalPieces.forEach((piece, subIdx) => {
-          const b = this.getPtsBBox(piece.pts);
+          const allPtsList = piece.subPaths;
           const charShape = {
             id: this.vs.genId('path'),
             type: 'path',
             name: finalPieces.length > 1 ? `外框: ${ch} (筆畫${subIdx + 1})` : `外框: ${ch}`,
             groupId: charSubGroupId,
-            points: piece.pts,
-            rawD: piece.rawD,
-            cachedBBox: { x: b.x, y: b.y, width: Math.max(1, b.width), height: Math.max(1, b.height) },
+            points: allPtsList[0],
+            subPaths: allPtsList,
+            rawD: null,
             closed: true,
             rotation: tObj.rotation || 0,
             fill: tObj.fill,
@@ -774,7 +751,7 @@ window.VS.modules.typography = {
     }
 
     if (newlyCreatedIds.length > 0) {
-      // 選取第一個字的筆畫群組，讓使用者一眼看到每個字已獨立拆分可單獨選取
+      // 預設選取第一個字的筆畫群組，讓使用者清楚看到每個字都已獨立拆分
       const firstShape = s.shapes.find(item => item.id === newlyCreatedIds[0]);
       if (firstShape && firstShape.groupId) {
         s.selectedIds = s.shapes.filter(item => item.groupId === firstShape.groupId).map(item => item.id);

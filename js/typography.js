@@ -446,7 +446,6 @@ window.VS.modules.typography = {
       return;
     }
 
-    // 電腦本機字體透過 Blob 註冊真實 FontFace 並快取 ArrayBuffer
     const localFontData = this.localFontObjects[primaryFont];
     if (localFontData && !this.customFontBuffers[primaryFont]) {
       try {
@@ -468,16 +467,14 @@ window.VS.modules.typography = {
     this.ensureFontReady(fontCssValue);
   },
 
-  // ===== 核心新增：按需解析出與畫面完全一致的實體字型 ArrayBuffer =====
+  // ===== 按需解析出與畫面完全一致的實體字型 ArrayBuffer =====
   async resolveFontBufferForOutline(fontCssValue) {
     const cleanName = (fontCssValue || '').replace(/['"]/g, '').split(',')[0].trim();
 
-    // 1. 優先檢查記憶體快取（包含：自訂匯入字型、IndexedDB 還原字型、已載入的本機字型、已抓過的雲端字型）
     if (this.customFontBuffers[cleanName]) {
       return this.customFontBuffers[cleanName];
     }
 
-    // 2. 若是本機讀取清單內的字體但尚未轉成 Blob，立刻向 FontData 索取二進位資料
     if (this.localFontObjects[cleanName]) {
       try {
         const blob = await this.localFontObjects[cleanName].blob();
@@ -489,13 +486,11 @@ window.VS.modules.typography = {
       }
     }
 
-    // 3. 比對內建字庫目錄（雲端字型透過 rawUrl 下載完整 .ttf/.otf；系統內建字體嘗試透過 queryLocalFonts 抓取）
     const matchedCatalog = this.builtInFontCatalog.find(
       f => f.value === fontCssValue || f.value.split(',')[0].replace(/['"]/g, '').trim() === cleanName
     );
 
     if (matchedCatalog) {
-      // 3a. 內建雲端免費商用字型 -> 下載對應的原始 .ttf / .otf
       if (matchedCatalog.rawUrl) {
         const statusHint = document.getElementById('statusHint');
         const oldHint = statusHint ? statusHint.textContent : '';
@@ -515,7 +510,6 @@ window.VS.modules.typography = {
         }
       }
 
-      // 3b. 系統內建字體（標楷體 / 微軟正黑體 / 新細明體）-> 嘗試透過本機字型 API 自動取得實體檔
       if (matchedCatalog.systemAliases && 'queryLocalFonts' in window) {
         try {
           const sysFonts = await window.queryLocalFonts();
@@ -608,7 +602,7 @@ window.VS.modules.typography = {
     this.vs.renderAll();
   },
 
-  // 文字建立外框 (Ctrl + Shift + O) — 精準鎖定原套用字體並維持原有排版幾何
+  // 文字建立外框 (Ctrl + Shift + O) — 拆分為同群組的獨立可編輯字元路徑，並支援 A 工具編輯貝茲錨點
   async convertTextToOutlines() {
     const s = this.vs.state;
     const textObjs = s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'text');
@@ -629,7 +623,7 @@ window.VS.modules.typography = {
 
       if (!fontBuffer) {
         const displayFont = (tObj.fontFamily || '').split(',')[0].replace(/['"]/g, '').trim();
-        alert(`無法自動取得「${displayFont}」的實體向量字型檔（可能為瀏覽器沙箱限制的系統字體或網路連線受阻）。\n\n建議點擊右側「+ 匯入字型檔」載入該字型的 .ttf / .otf 檔案後再按建立外框，即可 100% 保留原字體筆畫！`);
+        alert(`無法自動取得「${displayFont}」的實體向量字型檔。\n\n建議先透過右側「+ 匯入字型檔」載入該字型的 .ttf / .otf 檔案後再按建立外框。`);
         return;
       }
 
@@ -645,20 +639,17 @@ window.VS.modules.typography = {
       const ls = tObj.letterSpacing || 0;
       const textStr = tObj.text || 'Text';
       const chars = Array.from(textStr);
-      const combinedPath = new opentype.Path();
 
+      const charItems = [];
       if (tObj.writingMode === 'vertical-rl') {
-        // 與 core.js renderArtwork 完全同步的直排步進公式 (stepY = fs * 1.12 + ls)
         const stepY = fontSize * 1.12 + ls;
         chars.forEach((ch, idx) => {
           const charAdvance = font.getAdvanceWidth(ch, fontSize);
           const offsetX = tObj.x - charAdvance / 2;
           const baselineY = tObj.y + fontSize * 0.85 + idx * stepY;
-          const charPath = font.getPath(ch, offsetX, baselineY, fontSize);
-          combinedPath.extend(charPath);
+          charItems.push({ ch, path: font.getPath(ch, offsetX, baselineY, fontSize) });
         });
       } else {
-        // 橫排逐字累計 advanceWidth + letterSpacing，並支援對齊錨點 (start / middle / end)
         let totalWidth = 0;
         const advances = chars.map((ch, idx) => {
           const adv = font.getAdvanceWidth(ch, fontSize);
@@ -671,41 +662,55 @@ window.VS.modules.typography = {
         else if (tObj.textAnchor === 'end') cursorX -= totalWidth;
 
         chars.forEach((ch, idx) => {
-          const charPath = font.getPath(ch, cursorX, tObj.y, fontSize);
-          combinedPath.extend(charPath);
+          charItems.push({ ch, path: font.getPath(ch, cursorX, tObj.y, fontSize) });
           cursorX += advances[idx] + ls;
         });
       }
 
-      const svgPathD = combinedPath.toPathData(2);
-      const bbox = combinedPath.getBoundingBox();
+      const validChars = charItems.filter(item => item.path && item.path.commands && item.path.commands.length > 0);
+      if (validChars.length === 0) continue;
 
-      const outlineShape = {
-        id: this.vs.genId('path'),
-        type: 'path',
-        name: `外框文字: ${textStr.slice(0, 8)}`,
-        rawD: svgPathD,
-        cachedBBox: {
-          x: bbox.x1,
-          y: bbox.y1,
-          width: Math.max(1, bbox.x2 - bbox.x1),
-          height: Math.max(1, bbox.y2 - bbox.y1)
-        },
-        closed: true,
-        rotation: tObj.rotation || 0,
-        fill: tObj.fill,
-        stroke: tObj.stroke,
-        strokeWidth: tObj.strokeWidth,
-        fillRule: 'nonzero',
-        opacity: tObj.opacity ?? 1,
-        dashed: false,
-        visible: true,
-        locked: false
-      };
+      const groupId = validChars.length > 1 ? this.vs.genId('grp') : null;
+      const createdShapesForThisText = [];
+
+      validChars.forEach(({ ch, path }) => {
+        const svgPathD = path.toPathData(2);
+        const bbox = path.getBoundingBox();
+        const subPaths = this.opentypeCommandsToSubPaths(path.commands);
+        const isSingleContour = subPaths.length === 1;
+
+        const charShape = {
+          id: this.vs.genId('path'),
+          type: 'path',
+          name: `外框字元: ${ch}`,
+          groupId: groupId,
+          rawD: isSingleContour ? null : svgPathD,
+          points: isSingleContour ? subPaths[0] : [],
+          subPaths: subPaths,
+          cachedBBox: {
+            x: bbox.x1,
+            y: bbox.y1,
+            width: Math.max(1, bbox.x2 - bbox.x1),
+            height: Math.max(1, bbox.y2 - bbox.y1)
+          },
+          closed: true,
+          rotation: tObj.rotation || 0,
+          fill: tObj.fill,
+          stroke: tObj.stroke,
+          strokeWidth: tObj.strokeWidth,
+          fillRule: 'nonzero',
+          opacity: tObj.opacity ?? 1,
+          dashed: false,
+          visible: true,
+          locked: false
+        };
+
+        createdShapesForThisText.push(charShape);
+        newlyCreatedIds.push(charShape.id);
+      });
 
       const idx = s.shapes.findIndex(item => item.id === tObj.id);
-      s.shapes.splice(idx, 1, outlineShape);
-      newlyCreatedIds.push(outlineShape.id);
+      s.shapes.splice(idx, 1, ...createdShapesForThisText);
     }
 
     if (newlyCreatedIds.length > 0) {
@@ -713,6 +718,71 @@ window.VS.modules.typography = {
       this.vs.pushHistory();
       this.vs.renderAll();
     }
+  },
+
+  // 將 opentype.js 指令 (M / L / C / Q / Z) 轉換為標準貝茲錨點陣列
+  opentypeCommandsToSubPaths(commands) {
+    const subPaths = [];
+    let current = [];
+    let startPt = null;
+
+    for (const cmd of commands) {
+      if (cmd.type === 'M') {
+        if (current.length > 0) subPaths.push(current);
+        startPt = { x: cmd.x, y: cmd.y };
+        current = [{ x: cmd.x, y: cmd.y }];
+      } else if (cmd.type === 'L') {
+        if (current.length > 0) {
+          const prev = current[current.length - 1];
+          if (Math.hypot(cmd.x - prev.x, cmd.y - prev.y) > 0.05) {
+            current.push({ x: cmd.x, y: cmd.y });
+          }
+        }
+      } else if (cmd.type === 'C') {
+        if (current.length > 0) {
+          const prev = current[current.length - 1];
+          prev.outX = cmd.x1;
+          prev.outY = cmd.y1;
+          current.push({
+            x: cmd.x,
+            y: cmd.y,
+            inX: cmd.x2,
+            inY: cmd.y2
+          });
+        }
+      } else if (cmd.type === 'Q') {
+        if (current.length > 0) {
+          const prev = current[current.length - 1];
+          const cp1x = prev.x + (2 / 3) * (cmd.x1 - prev.x);
+          const cp1y = prev.y + (2 / 3) * (cmd.y1 - prev.y);
+          const cp2x = cmd.x + (2 / 3) * (cmd.x1 - cmd.x);
+          const cp2y = cmd.y + (2 / 3) * (cmd.y1 - cmd.y);
+          prev.outX = cp1x;
+          prev.outY = cp1y;
+          current.push({
+            x: cmd.x,
+            y: cmd.y,
+            inX: cp2x,
+            inY: cp2y
+          });
+        }
+      } else if (cmd.type === 'Z') {
+        if (current.length > 1 && startPt) {
+          const last = current[current.length - 1];
+          if (Math.hypot(last.x - startPt.x, last.y - startPt.y) < 0.05) {
+            current[0].inX = last.inX;
+            current[0].inY = last.inY;
+            current.pop();
+          }
+        }
+        if (current.length > 0) {
+          subPaths.push(current);
+          current = [];
+        }
+      }
+    }
+    if (current.length > 0) subPaths.push(current);
+    return subPaths;
   },
 
   // 讀取電腦本地已安裝字體

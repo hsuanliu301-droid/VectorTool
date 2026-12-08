@@ -10,36 +10,144 @@ window.VS.modules.typography = {
   FONT_DB_NAME: 'VectorStudioFontsDB',
   FONT_STORE_NAME: 'custom_fonts',
 
-  // 內建繁體中文免費商用字庫（書法毛筆 / 手寫楷體 / 黑體明體 / 英數設計）
+  // 內建繁體中文免費商用字庫（含 rawUrl 供建立外框時抓取真實向量輪廓）
   builtInFontCatalog: [
     // --- 書法與手寫類 (繁中適用) ---
-    { group: '書法毛筆與手寫類 (免費商用)', label: '霞鶩文楷繁體 (手寫楷書)', value: "'LXGW WenKai TC', cursive", slug: 'LXGW+WenKai+TC' },
-    { group: '書法毛筆與手寫類 (免費商用)', label: 'Klee One 日系手寫楷體 (硬筆手寫)', value: "'Klee One', cursive", slug: 'Klee+One:wght@400;600' },
-    { group: '書法毛筆與手寫類 (免費商用)', label: 'Yuji Syuku 佑字肅 (傳統毛筆書法)', value: "'Yuji Syuku', serif", slug: 'Yuji+Syuku' },
-    { group: '書法毛筆與手寫類 (免費商用)', label: 'Yuji Mai 佑字舞 (行草飛白書法)', value: "'Yuji Mai', serif", slug: 'Yuji+Mai' },
-    { group: '書法毛筆與手寫類 (免費商用)', label: 'Yuji Boku 佑字墨 (豪邁濃墨書法)', value: "'Yuji Boku', serif", slug: 'Yuji+Boku' },
-    { group: '書法毛筆與手寫類 (免費商用)', label: 'Shippori Mincho 築紫明朝 (古籍雕版體)', value: "'Shippori Mincho', serif", slug: 'Shippori+Mincho:wght@400;700' },
-    { group: '書法毛筆與手寫類 (免費商用)', label: 'Kaisei Tokumin 解星特明 (筆鋒明朝體)', value: "'Kaisei Tokumin', serif", slug: 'Kaisei+Tokumin:wght@400;700' },
-    { group: '書法毛筆與手寫類 (免費商用)', label: 'Potta One (趣味粗筆 POP 手繪體)', value: "'Potta One', cursive", slug: 'Potta+One' },
-    { group: '書法毛筆與手寫類 (免費商用)', label: 'Hachi Maru Pop (可愛圓潤手寫體)', value: "'Hachi Maru Pop', cursive", slug: 'Hachi+Maru+Pop' },
+    {
+      group: '書法毛筆與手寫類 (免費商用)',
+      label: '霞鶩文楷繁體 (手寫楷書)',
+      value: "'LXGW WenKai TC', cursive",
+      slug: 'LXGW+WenKai+TC',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/lxgw/LxgwWenKaiTC@main/fonts/TTF/LXGWWenKaiTC-Regular.ttf'
+    },
+    {
+      group: '書法毛筆與手寫類 (免費商用)',
+      label: 'Klee One 日系手寫楷體 (硬筆手寫)',
+      value: "'Klee One', cursive",
+      slug: 'Klee+One:wght@400;600',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/fontworks-fonts/Klee@master/fonts/ttf/KleeOne-Regular.ttf'
+    },
+    {
+      group: '書法毛筆與手寫類 (免費商用)',
+      label: 'Yuji Syuku 佑字肅 (傳統毛筆書法)',
+      value: "'Yuji Syuku', serif",
+      slug: 'Yuji+Syuku',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/yujisyuku/YujiSyuku-Regular.ttf'
+    },
+    {
+      group: '書法毛筆與手寫類 (免費商用)',
+      label: 'Yuji Mai 佑字舞 (行草飛白書法)',
+      value: "'Yuji Mai', serif",
+      slug: 'Yuji+Mai',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/yujimai/YujiMai-Regular.ttf'
+    },
+    {
+      group: '書法毛筆與手寫類 (免費商用)',
+      label: 'Yuji Boku 佑字墨 (豪邁濃墨書法)',
+      value: "'Yuji Boku', serif",
+      slug: 'Yuji+Boku',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/yujiboku/YujiBoku-Regular.ttf'
+    },
+    {
+      group: '書法毛筆與手寫類 (免費商用)',
+      label: 'Shippori Mincho 築紫明朝 (古籍雕版體)',
+      value: "'Shippori Mincho', serif",
+      slug: 'Shippori+Mincho:wght@400;700',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/shipporimincho/ShipporiMincho-Regular.ttf'
+    },
+    {
+      group: '書法毛筆與手寫類 (免費商用)',
+      label: 'Kaisei Tokumin 解星特明 (筆鋒明朝體)',
+      value: "'Kaisei Tokumin', serif",
+      slug: 'Kaisei+Tokumin:wght@400;700',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/kaiseitokumin/KaiseiTokumin-Regular.ttf'
+    },
+    {
+      group: '書法毛筆與手寫類 (免費商用)',
+      label: 'Potta One (趣味粗筆 POP 手繪體)',
+      value: "'Potta One', cursive",
+      slug: 'Potta+One',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/pottaone/PottaOne-Regular.ttf'
+    },
+    {
+      group: '書法毛筆與手寫類 (免費商用)',
+      label: 'Hachi Maru Pop (可愛圓潤手寫體)',
+      value: "'Hachi Maru Pop', cursive",
+      slug: 'Hachi+Maru+Pop',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/hachimarupop/HachiMaruPop-Regular.ttf'
+    },
 
     // --- 經典繁中黑體 / 明體 / 圓體 ---
-    { group: '繁體中文黑體 / 明體 / 圓體 (免費商用)', label: '思源黑體 (Noto Sans TC)', value: "'Noto Sans TC', sans-serif", slug: 'Noto+Sans+TC:wght@400;700' },
-    { group: '繁體中文黑體 / 明體 / 圓體 (免費商用)', label: '思源宋體 (Noto Serif TC)', value: "'Noto Serif TC', serif", slug: 'Noto+Serif+TC:wght@400;700' },
-    { group: '繁體中文黑體 / 明體 / 圓體 (免費商用)', label: '朱古力黑體 (Chocolate Classical Sans)', value: "'Chocolate Classical Sans', sans-serif", slug: 'Chocolate+Classical+Sans' },
-    { group: '繁體中文黑體 / 明體 / 圓體 (免費商用)', label: '仙人掌明體 (Cactus Classical Serif)', value: "'Cactus Classical Serif', serif", slug: 'Cactus+Classical+Serif' },
-    { group: '繁體中文黑體 / 明體 / 圓體 (免費商用)', label: 'Zen 圓體 (Zen Maru Gothic)', value: "'Zen Maru Gothic', sans-serif", slug: 'Zen+Maru+Gothic:wght@400;700' },
-    { group: '繁體中文黑體 / 明體 / 圓體 (免費商用)', label: 'Dela 超粗黑體 (海報標題大字)', value: "'Dela Gothic One', sans-serif", slug: 'Dela+Gothic+One' },
+    {
+      group: '繁體中文黑體 / 明體 / 圓體 (免費商用)',
+      label: '思源黑體 (Noto Sans TC)',
+      value: "'Noto Sans TC', sans-serif",
+      slug: 'Noto+Sans+TC:wght@400;700',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/googlefonts/noto-cjk@main/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Regular.otf'
+    },
+    {
+      group: '繁體中文黑體 / 明體 / 圓體 (免費商用)',
+      label: '思源宋體 (Noto Serif TC)',
+      value: "'Noto Serif TC', serif",
+      slug: 'Noto+Serif+TC:wght@400;700',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/googlefonts/noto-cjk@main/Serif/OTF/TraditionalChinese/NotoSerifCJKtc-Regular.otf'
+    },
+    {
+      group: '繁體中文黑體 / 明體 / 圓體 (免費商用)',
+      label: '朱古力黑體 (Chocolate Classical Sans)',
+      value: "'Chocolate Classical Sans', sans-serif",
+      slug: 'Chocolate+Classical+Sans',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/chocolateclassicalsans/ChocolateClassicalSans-Regular.ttf'
+    },
+    {
+      group: '繁體中文黑體 / 明體 / 圓體 (免費商用)',
+      label: '仙人掌明體 (Cactus Classical Serif)',
+      value: "'Cactus Classical Serif', serif",
+      slug: 'Cactus+Classical+Serif',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/cactusclassicalserif/CactusClassicalSerif-Regular.ttf'
+    },
+    {
+      group: '繁體中文黑體 / 明體 / 圓體 (免費商用)',
+      label: 'Zen 圓體 (Zen Maru Gothic)',
+      value: "'Zen Maru Gothic', sans-serif",
+      slug: 'Zen+Maru+Gothic:wght@400;700',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/zenmarugothic/ZenMaruGothic-Regular.ttf'
+    },
+    {
+      group: '繁體中文黑體 / 明體 / 圓體 (免費商用)',
+      label: 'Dela 超粗黑體 (海報標題大字)',
+      value: "'Dela Gothic One', sans-serif",
+      slug: 'Dela+Gothic+One',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/delagothicone/DelaGothicOne-Regular.ttf'
+    },
 
     // --- 系統內建繁中字體 ---
-    { group: '系統內建中文字體', label: '標楷體 (DFKai-SB)', value: "'DFKai-SB', 'BiauKai', serif", slug: null },
-    { group: '系統內建中文字體', label: '微軟正黑體 (Microsoft JhengHei)', value: "'Microsoft JhengHei', sans-serif", slug: null },
-    { group: '系統內建中文字體', label: '新細明體 (PMingLiU)', value: "'PMingLiU', serif", slug: null },
+    { group: '系統內建中文字體', label: '標楷體 (DFKai-SB)', value: "'DFKai-SB', 'BiauKai', serif", slug: null, systemAliases: ['DFKai-SB', 'BiauKai', '標楷體'] },
+    { group: '系統內建中文字體', label: '微軟正黑體 (Microsoft JhengHei)', value: "'Microsoft JhengHei', sans-serif", slug: null, systemAliases: ['Microsoft JhengHei', 'MicrosoftJhengHei', '微軟正黑體'] },
+    { group: '系統內建中文字體', label: '新細明體 (PMingLiU)', value: "'PMingLiU', serif", slug: null, systemAliases: ['PMingLiU', 'MingLiU', '新細明體'] },
 
     // --- 英數設計字體 ---
-    { group: '英數設計字型 (免費商用)', label: 'Montserrat (現代幾何無襯線)', value: "'Montserrat', sans-serif", slug: 'Montserrat:wght@400;700' },
-    { group: '英數設計字型 (免費商用)', label: 'Playfair Display (精品雜誌襯線)', value: "'Playfair Display', serif", slug: 'Playfair+Display:wght@400;700' },
-    { group: '英數設計字型 (免費商用)', label: 'Bebas Neue (海報窄高大標題)', value: "'Bebas Neue', sans-serif", slug: 'Bebas+Neue' }
+    {
+      group: '英數設計字型 (免費商用)',
+      label: 'Montserrat (現代幾何無襯線)',
+      value: "'Montserrat', sans-serif",
+      slug: 'Montserrat:wght@400;700',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/montserrat/Montserrat%5Bwght%5D.ttf'
+    },
+    {
+      group: '英數設計字型 (免費商用)',
+      label: 'Playfair Display (精品雜誌襯線)',
+      value: "'Playfair Display', serif",
+      slug: 'Playfair+Display:wght@400;700',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf'
+    },
+    {
+      group: '英數設計字型 (免費商用)',
+      label: 'Bebas Neue (海報窄高大標題)',
+      value: "'Bebas Neue', sans-serif",
+      slug: 'Bebas+Neue',
+      rawUrl: 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/bebasneue/BebasNeue-Regular.ttf'
+    }
   ],
 
   dynamicFontItems: [], // 存放「自訂匯入 (IndexedDB)」與「讀取本機字體」的項目
@@ -171,7 +279,7 @@ window.VS.modules.typography = {
     }
   },
 
-  // ===== 觸發單一字體列的即時預覽（供滑鼠移入、移動與滾輪滾動共用） =====
+  // ===== 觸發單一字體列的即時預覽 =====
   async previewFontRow(row) {
     const listEl = document.getElementById('fontDropdownList');
     if (!row || !listEl) return;
@@ -186,7 +294,7 @@ window.VS.modules.typography = {
     await this.ensureFontReady(val);
   },
 
-  // ===== 渲染自訂字體下拉選單（支援滑鼠懸停、滾輪滾動即時預覽 + 兼容舊版 select） =====
+  // ===== 渲染自訂字體下拉選單 =====
   renderFontDropdown() {
     const listEl = document.getElementById('fontDropdownList');
     const customItems = this.dynamicFontItems.filter(i => i.isCustom);
@@ -338,7 +446,7 @@ window.VS.modules.typography = {
       return;
     }
 
-    // 電腦本機字體透過 Blob 註冊真實 FontFace
+    // 電腦本機字體透過 Blob 註冊真實 FontFace 並快取 ArrayBuffer
     const localFontData = this.localFontObjects[primaryFont];
     if (localFontData && !this.customFontBuffers[primaryFont]) {
       try {
@@ -358,6 +466,79 @@ window.VS.modules.typography = {
 
   ensureGoogleFont(fontCssValue) {
     this.ensureFontReady(fontCssValue);
+  },
+
+  // ===== 核心新增：按需解析出與畫面完全一致的實體字型 ArrayBuffer =====
+  async resolveFontBufferForOutline(fontCssValue) {
+    const cleanName = (fontCssValue || '').replace(/['"]/g, '').split(',')[0].trim();
+
+    // 1. 優先檢查記憶體快取（包含：自訂匯入字型、IndexedDB 還原字型、已載入的本機字型、已抓過的雲端字型）
+    if (this.customFontBuffers[cleanName]) {
+      return this.customFontBuffers[cleanName];
+    }
+
+    // 2. 若是本機讀取清單內的字體但尚未轉成 Blob，立刻向 FontData 索取二進位資料
+    if (this.localFontObjects[cleanName]) {
+      try {
+        const blob = await this.localFontObjects[cleanName].blob();
+        const buf = await blob.arrayBuffer();
+        this.customFontBuffers[cleanName] = buf;
+        return buf;
+      } catch (e) {
+        console.warn('本機 FontData 讀取 Blob 失敗:', e);
+      }
+    }
+
+    // 3. 比對內建字庫目錄（雲端字型透過 rawUrl 下載完整 .ttf/.otf；系統內建字體嘗試透過 queryLocalFonts 抓取）
+    const matchedCatalog = this.builtInFontCatalog.find(
+      f => f.value === fontCssValue || f.value.split(',')[0].replace(/['"]/g, '').trim() === cleanName
+    );
+
+    if (matchedCatalog) {
+      // 3a. 內建雲端免費商用字型 -> 下載對應的原始 .ttf / .otf
+      if (matchedCatalog.rawUrl) {
+        const statusHint = document.getElementById('statusHint');
+        const oldHint = statusHint ? statusHint.textContent : '';
+        if (statusHint) statusHint.textContent = `正在載入「${matchedCatalog.label}」原始字型輪廓以建立外框...`;
+
+        try {
+          const resp = await fetch(matchedCatalog.rawUrl);
+          if (resp.ok) {
+            const buf = await resp.arrayBuffer();
+            this.customFontBuffers[cleanName] = buf;
+            return buf;
+          }
+        } catch (err) {
+          console.warn(`下載內建字型輪廓失敗 (${matchedCatalog.rawUrl}):`, err);
+        } finally {
+          if (statusHint) statusHint.textContent = oldHint;
+        }
+      }
+
+      // 3b. 系統內建字體（標楷體 / 微軟正黑體 / 新細明體）-> 嘗試透過本機字型 API 自動取得實體檔
+      if (matchedCatalog.systemAliases && 'queryLocalFonts' in window) {
+        try {
+          const sysFonts = await window.queryLocalFonts();
+          const hit = sysFonts.find(sf =>
+            matchedCatalog.systemAliases.some(alias =>
+              (sf.family && sf.family.toLowerCase().includes(alias.toLowerCase())) ||
+              (sf.fullName && sf.fullName.toLowerCase().includes(alias.toLowerCase())) ||
+              (sf.postscriptName && sf.postscriptName.toLowerCase().includes(alias.toLowerCase()))
+            )
+          );
+          if (hit) {
+            const blob = await hit.blob();
+            const buf = await blob.arrayBuffer();
+            this.customFontBuffers[cleanName] = buf;
+            return buf;
+          }
+        } catch (sysErr) {
+          console.warn('自動取得系統內建字型檔未授權或失敗:', sysErr);
+        }
+      }
+    }
+
+    return null;
   },
 
   createTextAt(pt, hitPathId = null) {
@@ -427,7 +608,7 @@ window.VS.modules.typography = {
     this.vs.renderAll();
   },
 
-  // 文字建立外框 (Ctrl + Shift + O)
+  // 文字建立外框 (Ctrl + Shift + O) — 精準鎖定原套用字體並維持原有排版幾何
   async convertTextToOutlines() {
     const s = this.vs.state;
     const textObjs = s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'text');
@@ -440,77 +621,98 @@ window.VS.modules.typography = {
       return;
     }
 
+    const newlyCreatedIds = [];
+
     for (const tObj of textObjs) {
-      const cleanName = (tObj.fontFamily || '').replace(/['"]/g, '').split(',')[0].trim();
       await this.ensureFontReady(tObj.fontFamily);
-      let fontBuffer = this.customFontBuffers[cleanName];
+      const fontBuffer = await this.resolveFontBufferForOutline(tObj.fontFamily);
 
       if (!fontBuffer) {
-        try {
-          const fallbackUrl = 'https://cdn.jsdelivr.net/gh/googlefonts/noto-cjk@main/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Bold.otf';
-          const resp = await fetch(fallbackUrl);
-          if (resp.ok) fontBuffer = await resp.arrayBuffer();
-        } catch (err) {
-          console.warn('雲端字型檔下載受限，改用預設幾何外框轉換', err);
-        }
-      }
-
-      if (fontBuffer) {
-        const font = opentype.parse(fontBuffer);
-        const fontSize = tObj.fontSize || 36;
-        const ls = tObj.letterSpacing || 0;
-        const textStr = tObj.text || 'Text';
-        let svgPathD = '';
-        let bbox = { x1: tObj.x, y1: tObj.y, x2: tObj.x + fontSize, y2: tObj.y + fontSize };
-
-        if (tObj.writingMode === 'vertical-rl') {
-          const combinedPath = new opentype.Path();
-          let currY = tObj.y + fontSize * 0.85;
-          for (const char of Array.from(textStr)) {
-            const charAdvance = font.getAdvanceWidth(char, fontSize);
-            const offsetX = tObj.x - charAdvance / 2;
-            const charPath = font.getPath(char, offsetX, currY, fontSize);
-            combinedPath.extend(charPath);
-            currY += fontSize * 1.1 + ls;
-          }
-          svgPathD = combinedPath.toPathData(2);
-          bbox = combinedPath.getBoundingBox();
-        } else {
-          const otPath = font.getPath(textStr, tObj.x, tObj.y, fontSize, { letterSpacing: ls / fontSize });
-          svgPathD = otPath.toPathData(2);
-          bbox = otPath.getBoundingBox();
-        }
-
-        const outlineShape = {
-          id: this.vs.genId('path'),
-          type: 'path',
-          name: `外框文字: ${textStr.slice(0, 8)}`,
-          rawD: svgPathD,
-          cachedBBox: {
-            x: bbox.x1, y: bbox.y1,
-            width: Math.max(1, bbox.x2 - bbox.x1),
-            height: Math.max(1, bbox.y2 - bbox.y1)
-          },
-          closed: true,
-          fill: tObj.fill,
-          stroke: tObj.stroke,
-          strokeWidth: tObj.strokeWidth,
-          fillRule: 'nonzero',
-          opacity: tObj.opacity ?? 1,
-          dashed: false, visible: true, locked: false
-        };
-
-        const idx = s.shapes.findIndex(item => item.id === tObj.id);
-        s.shapes.splice(idx, 1, outlineShape);
-        s.selectedIds = [outlineShape.id];
-      } else {
-        alert('無法取得此字型的原始向量輪廓檔，建議先透過「+ 匯入字型檔」載入 .ttf / .otf 字型後再建立外框！');
+        const displayFont = (tObj.fontFamily || '').split(',')[0].replace(/['"]/g, '').trim();
+        alert(`無法自動取得「${displayFont}」的實體向量字型檔（可能為瀏覽器沙箱限制的系統字體或網路連線受阻）。\n\n建議點擊右側「+ 匯入字型檔」載入該字型的 .ttf / .otf 檔案後再按建立外框，即可 100% 保留原字體筆畫！`);
         return;
       }
+
+      let font;
+      try {
+        font = opentype.parse(fontBuffer);
+      } catch (parseErr) {
+        alert('字型向量輪廓解析失敗，建議重新匯入標準的 .ttf / .otf 字型檔。');
+        return;
+      }
+
+      const fontSize = tObj.fontSize || 36;
+      const ls = tObj.letterSpacing || 0;
+      const textStr = tObj.text || 'Text';
+      const chars = Array.from(textStr);
+      const combinedPath = new opentype.Path();
+
+      if (tObj.writingMode === 'vertical-rl') {
+        // 與 core.js renderArtwork 完全同步的直排步進公式 (stepY = fs * 1.12 + ls)
+        const stepY = fontSize * 1.12 + ls;
+        chars.forEach((ch, idx) => {
+          const charAdvance = font.getAdvanceWidth(ch, fontSize);
+          const offsetX = tObj.x - charAdvance / 2;
+          const baselineY = tObj.y + fontSize * 0.85 + idx * stepY;
+          const charPath = font.getPath(ch, offsetX, baselineY, fontSize);
+          combinedPath.extend(charPath);
+        });
+      } else {
+        // 橫排逐字累計 advanceWidth + letterSpacing，並支援對齊錨點 (start / middle / end)
+        let totalWidth = 0;
+        const advances = chars.map((ch, idx) => {
+          const adv = font.getAdvanceWidth(ch, fontSize);
+          totalWidth += adv + (idx < chars.length - 1 ? ls : 0);
+          return adv;
+        });
+
+        let cursorX = tObj.x;
+        if (tObj.textAnchor === 'middle') cursorX -= totalWidth / 2;
+        else if (tObj.textAnchor === 'end') cursorX -= totalWidth;
+
+        chars.forEach((ch, idx) => {
+          const charPath = font.getPath(ch, cursorX, tObj.y, fontSize);
+          combinedPath.extend(charPath);
+          cursorX += advances[idx] + ls;
+        });
+      }
+
+      const svgPathD = combinedPath.toPathData(2);
+      const bbox = combinedPath.getBoundingBox();
+
+      const outlineShape = {
+        id: this.vs.genId('path'),
+        type: 'path',
+        name: `外框文字: ${textStr.slice(0, 8)}`,
+        rawD: svgPathD,
+        cachedBBox: {
+          x: bbox.x1,
+          y: bbox.y1,
+          width: Math.max(1, bbox.x2 - bbox.x1),
+          height: Math.max(1, bbox.y2 - bbox.y1)
+        },
+        closed: true,
+        rotation: tObj.rotation || 0,
+        fill: tObj.fill,
+        stroke: tObj.stroke,
+        strokeWidth: tObj.strokeWidth,
+        fillRule: 'nonzero',
+        opacity: tObj.opacity ?? 1,
+        dashed: false,
+        visible: true,
+        locked: false
+      };
+
+      const idx = s.shapes.findIndex(item => item.id === tObj.id);
+      s.shapes.splice(idx, 1, outlineShape);
+      newlyCreatedIds.push(outlineShape.id);
     }
 
-    this.vs.pushHistory();
-    this.vs.renderAll();
+    if (newlyCreatedIds.length > 0) {
+      s.selectedIds = newlyCreatedIds;
+      this.vs.pushHistory();
+      this.vs.renderAll();
+    }
   },
 
   // 讀取電腦本地已安裝字體
@@ -559,7 +761,6 @@ window.VS.modules.typography = {
       const safeFamily = `custom_font_${Date.now()}`;
       let browserRenderOk = false;
 
-      // 1. 使用 Blob URL + 純英數安全名稱註冊瀏覽器即時渲染字型
       try {
         const blobUrl = URL.createObjectURL(new Blob([buffer]));
         const fontFace = new FontFace(safeFamily, `url(${blobUrl})`);
@@ -570,7 +771,6 @@ window.VS.modules.typography = {
         console.warn('瀏覽器原生 FontFace 略過，改用 opentype.js 驗證:', err);
       }
 
-      // 2. 用 opentype.js 驗證字型輪廓是否有效
       let opentypeOk = false;
       if (window.opentype) {
         try {
@@ -589,7 +789,6 @@ window.VS.modules.typography = {
       this.customFontBuffers[safeFamily] = buffer;
       this.customFontBuffers[fontName] = buffer;
 
-      // 寫入 IndexedDB 永久保存
       await this.saveCustomFontToDB(fontName, buffer, safeFamily);
 
       const val = `"${safeFamily}", sans-serif`;

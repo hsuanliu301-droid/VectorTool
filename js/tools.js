@@ -17,6 +17,17 @@ window.VS.modules.tools = {
     }
     s.tool = toolName;
     this.nearestAddHit = null;
+
+    // 切換到節點類工具時，若已選取基本幾何圖形，自動轉為可編輯貝茲路徑以便直接增刪原始錨點
+    if (['direct', 'pen-add', 'pen-del', 'anchor-convert'].includes(toolName) && s.selectedIds.length > 0) {
+      s.selectedIds.forEach(id => {
+        const shape = s.shapes.find(item => item.id === id);
+        if (shape && !shape.locked && ['rect', 'ellipse', 'star', 'line'].includes(shape.type)) {
+          this.convertShapeToPath(shape);
+        }
+      });
+    }
+
     document.querySelectorAll('.tool-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.tool === toolName);
     });
@@ -93,6 +104,33 @@ window.VS.modules.tools = {
     return [];
   },
 
+  // ===== 尋找游標附近既有的錨點（提高刪除錨點 - 與轉換錨點 Shift+C 的點擊命中率） =====
+  findNearestAnchorAt(pt) {
+    const s = this.vs.state;
+    const maxDist = 11 / s.zoom;
+    let best = null;
+    let bestDist = maxDist;
+
+    const candidateShapes = s.selectedIds.length > 0
+      ? s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'path' && !item.locked && item.visible)
+      : s.shapes.filter(item => item.type === 'path' && !item.locked && item.visible);
+
+    candidateShapes.forEach(shape => {
+      const lists = this.getShapePointLists(shape);
+      lists.forEach((pts, subIdx) => {
+        pts.forEach((p, ptIdx) => {
+          const d = Math.hypot(pt.x - p.x, pt.y - p.y);
+          if (d < bestDist) {
+            bestDist = d;
+            best = { shapeId: shape.id, subIdx, ptIdx };
+          }
+        });
+      });
+    });
+
+    return best;
+  },
+
   // ===== 三次貝茲曲線求值與 De Casteljau 無損拆分演算法 (供增加錨點 + 使用) =====
   evalCubicBezier(p0, p1, p2, p3, t) {
     const mt = 1 - t;
@@ -108,7 +146,6 @@ window.VS.modules.tools = {
     let best = null;
     let bestDist = maxDist;
 
-    // 優先搜尋已選取的路徑；若未選取則搜尋畫布上所有可編輯路徑
     const candidateShapes = s.selectedIds.length > 0
       ? s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'path' && !item.locked && item.visible)
       : s.shapes.filter(item => item.type === 'path' && !item.locked && item.visible);
@@ -127,7 +164,6 @@ window.VS.modules.tools = {
           const p2 = { x: b.inX !== undefined ? b.inX : b.x, y: b.inY !== undefined ? b.inY : b.y };
           const p3 = { x: b.x, y: b.y };
 
-          // 採樣 24 等分尋找最近投影點
           for (let step = 1; step < 24; step++) {
             const t = step / 24;
             const q = this.evalCubicBezier(p0, p1, p2, p3, t);
@@ -438,7 +474,7 @@ window.VS.modules.tools = {
               }
             }
 
-            const sz = (activeTool === 'pen-del' ? 8.5 : 7) * invZ;
+            const sz = (activeTool === 'pen-del' ? 9 : 7) * invZ;
             const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
             anchor.setAttribute('x', pt.x - sz / 2); anchor.setAttribute('y', pt.y - sz / 2);
             anchor.setAttribute('width', sz); anchor.setAttribute('height', sz);
@@ -743,13 +779,16 @@ window.VS.modules.tools = {
           this.vs.renderAll();
           return;
         }
-        // 若點擊未選取的幾何圖形，先將其轉為路徑並顯示錨點
         const hitId = this.findTopShapeAt(e.target);
         if (hitId) {
           const shape = s.shapes.find(item => item.id === hitId);
           if (shape && !shape.locked && shape.type !== 'image' && shape.type !== 'text') {
             this.convertShapeToPath(shape);
-            s.selectedIds = [shape.id];
+            if (shape.groupId) {
+              s.selectedIds = s.shapes.filter(item => item.groupId === shape.groupId).map(item => item.id);
+            } else {
+              s.selectedIds = [shape.id];
+            }
             this.vs.renderAll();
           }
         }
@@ -758,6 +797,7 @@ window.VS.modules.tools = {
 
       // ===== 刪除錨點工具 (-) =====
       if (activeTool === 'pen-del') {
+        // 1. 優先檢查是否直接點中方形錨點 DOM
         if (e.target.dataset.anchorShape) {
           const shapeId = e.target.dataset.anchorShape;
           const subIdx = parseInt(e.target.dataset.anchorSub || '0', 10);
@@ -768,12 +808,31 @@ window.VS.modules.tools = {
           }
           return;
         }
+        // 2. 使用座標距離容錯偵測附近既有的原始錨點（解決微偏 1~2px 點不到的問題）
+        const nearAnchor = this.findNearestAnchorAt(pt);
+        if (nearAnchor) {
+          if (this.deleteAnchorAt(nearAnchor.shapeId, nearAnchor.subIdx, nearAnchor.ptIdx)) {
+            this.vs.pushHistory();
+            this.vs.renderAll();
+          }
+          return;
+        }
+        // 3. 若點擊未選取的物件，自動轉為路徑並顯示所有原始錨點
         const hitId = this.findTopShapeAt(e.target);
         if (hitId) {
           const shape = s.shapes.find(item => item.id === hitId);
           if (shape && !shape.locked && shape.type !== 'image' && shape.type !== 'text') {
             this.convertShapeToPath(shape);
-            s.selectedIds = [shape.id];
+            if (shape.groupId) {
+              s.selectedIds = s.shapes.filter(item => item.groupId === shape.groupId).map(item => item.id);
+            } else {
+              s.selectedIds = [shape.id];
+            }
+            // 轉完路徑後立刻再偵測一次游標是否正好點在某個原始角點上
+            const afterConvertHit = this.findNearestAnchorAt(pt);
+            if (afterConvertHit && this.deleteAnchorAt(afterConvertHit.shapeId, afterConvertHit.subIdx, afterConvertHit.ptIdx)) {
+              this.vs.pushHistory();
+            }
             this.vs.renderAll();
           }
         }
@@ -782,7 +841,6 @@ window.VS.modules.tools = {
 
       // ===== 錨點轉換工具 (Shift + C) =====
       if (activeTool === 'anchor-convert') {
-        // 1. 拖曳單側貝茲控制桿 -> 斷開對稱鎖定，獨立調整單邊切線
         if (e.target.dataset.knobShape) {
           this.dragSession = {
             mode: 'convertKnobSingle',
@@ -793,30 +851,37 @@ window.VS.modules.tools = {
           };
           return;
         }
-        // 2. 點擊或拖曳錨點 -> 點擊一下轉尖角；拖曳則拉出對稱平滑控制柄
-        if (e.target.dataset.anchorShape) {
-          const shapeId = e.target.dataset.anchorShape;
-          const subIdx = parseInt(e.target.dataset.anchorSub || '0', 10);
-          const ptIdx = parseInt(e.target.dataset.anchorIdx, 10);
-          s.selectedAnchor = { shapeId, subIdx, pointIndex: ptIdx };
+        const nearAnchor = e.target.dataset.anchorShape
+          ? {
+              shapeId: e.target.dataset.anchorShape,
+              subIdx: parseInt(e.target.dataset.anchorSub || '0', 10),
+              ptIdx: parseInt(e.target.dataset.anchorIdx, 10)
+            }
+          : this.findNearestAnchorAt(pt);
+
+        if (nearAnchor) {
+          s.selectedAnchor = { shapeId: nearAnchor.shapeId, subIdx: nearAnchor.subIdx, pointIndex: nearAnchor.ptIdx };
           this.dragSession = {
             mode: 'convertAnchor',
-            shapeId,
-            subIdx,
-            ptIdx,
+            shapeId: nearAnchor.shapeId,
+            subIdx: nearAnchor.subIdx,
+            ptIdx: nearAnchor.ptIdx,
             startPt: pt,
             dragged: false
           };
           this.renderOverlays();
           return;
         }
-        // 3. 點擊物件選取並顯示所有錨點
         const hitId = this.findTopShapeAt(e.target);
         if (hitId) {
           const shape = s.shapes.find(item => item.id === hitId);
           if (shape && !shape.locked && shape.type !== 'image' && shape.type !== 'text') {
             this.convertShapeToPath(shape);
-            s.selectedIds = [shape.id];
+            if (shape.groupId) {
+              s.selectedIds = s.shapes.filter(item => item.groupId === shape.groupId).map(item => item.id);
+            } else {
+              s.selectedIds = [shape.id];
+            }
             this.vs.renderAll();
           }
         }
@@ -949,10 +1014,16 @@ window.VS.modules.tools = {
           };
           return;
         }
-        if (e.target.dataset.anchorShape) {
-          const shapeId = e.target.dataset.anchorShape;
-          const subIdx = parseInt(e.target.dataset.anchorSub || '0', 10);
-          const ptIdx = parseInt(e.target.dataset.anchorIdx, 10);
+        const nearAnchor = e.target.dataset.anchorShape
+          ? {
+              shapeId: e.target.dataset.anchorShape,
+              subIdx: parseInt(e.target.dataset.anchorSub || '0', 10),
+              ptIdx: parseInt(e.target.dataset.anchorIdx, 10)
+            }
+          : this.findNearestAnchorAt(pt);
+
+        if (nearAnchor) {
+          const { shapeId, subIdx, ptIdx } = nearAnchor;
           s.selectedAnchor = { shapeId, subIdx, pointIndex: ptIdx };
           const shape = s.shapes.find(item => item.id === shapeId);
           const ptsList = this.getShapePointLists(shape);
@@ -1148,7 +1219,6 @@ window.VS.modules.tools = {
         return;
       }
 
-      // 錨點轉換工具：拖曳單側控制桿（斷開對稱）
       if (ds.mode === 'convertKnobSingle') {
         const obj = s.shapes.find(item => item.id === ds.shapeId);
         if (!obj) return;
@@ -1163,7 +1233,6 @@ window.VS.modules.tools = {
         return;
       }
 
-      // 錨點轉換工具：拖曳錨點拉出對稱平滑控制柄
       if (ds.mode === 'convertAnchor') {
         const dist = Math.hypot(pt.x - ds.startPt.x, pt.y - ds.startPt.y);
         if (dist > 2 / s.zoom) {
@@ -1459,7 +1528,6 @@ window.VS.modules.tools = {
       this.vs.dom.guidesLayer.innerHTML = '';
 
       if (ds.mode === 'convertAnchor') {
-        // 若未拖曳（純點擊），收回該錨點的貝茲控制柄轉為銳利尖角
         if (!ds.dragged) {
           const obj = this.vs.state.shapes.find(item => item.id === ds.shapeId);
           if (obj) {

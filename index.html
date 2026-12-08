@@ -73,7 +73,7 @@
   <!-- 主工作區 -->
   <div class="workspace">
     <!-- 左側繪圖工具箱 -->
-    <div class="toolbar" id="toolbar">
+    <div class="toolbar" id="toolbar" style="overflow-y:auto;">
       <button class="tool-btn active" data-tool="select" title="選取工具 (V) — Alt+拖曳複製 / Shift+拖曳鎖定軸向">
         <svg viewBox="0 0 24 24"><path d="M5 3l14 9-6 2 3 6-2.5 1.2-3-6L5 20V3z" fill="currentColor" stroke="none"/></svg>
         <span class="tool-shortcut-tag">V</span>
@@ -87,6 +87,21 @@
       <button class="tool-btn" data-tool="pen" title="鋼筆工具 (P) — 點擊加點、拖曳拉弧、Alt點擊收起手柄">
         <svg viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>
         <span class="tool-shortcut-tag">P</span>
+      </button>
+
+      <button class="tool-btn" data-tool="pen-add" title="增加錨點工具 (+) — 點擊路徑線段精準插入新錨點">
+        <svg viewBox="0 0 24 24"><path d="M12 19l6-6 2.5 2.5-6 6-2.5-2.5z"/><path d="M16.5 14.5L15 8 3 4l4 12 6.5 1.5 3-3z"/><line x1="19" y1="3" x2="19" y2="9"/><line x1="16" y1="6" x2="22" y2="6"/></svg>
+        <span class="tool-shortcut-tag">+</span>
+      </button>
+
+      <button class="tool-btn" data-tool="pen-del" title="刪除錨點工具 (-) — 點擊路徑上的既有錨點將其移除">
+        <svg viewBox="0 0 24 24"><path d="M12 19l6-6 2.5 2.5-6 6-2.5-2.5z"/><path d="M16.5 14.5L15 8 3 4l4 12 6.5 1.5 3-3z"/><line x1="16" y1="6" x2="22" y2="6"/></svg>
+        <span class="tool-shortcut-tag">-</span>
+      </button>
+
+      <button class="tool-btn" data-tool="anchor-convert" title="錨點轉換工具 (Shift+C) — 點擊轉尖角 / 拖曳拉出平滑弧線 / 拖曳單側把手">
+        <svg viewBox="0 0 24 24"><path d="M4 18L12 6l8 12"/><circle cx="12" cy="6" r="2.2" fill="currentColor"/></svg>
+        <span class="tool-shortcut-tag">⇧C</span>
       </button>
 
       <button class="tool-btn" data-tool="pencil" title="鉛筆工具 (N) — 自由手繪平滑路徑">
@@ -181,7 +196,7 @@
             </pattern>
           </defs>
           <g id="worldGroup">
-            <!-- 多工作區域渲染層 (支援多個畫板背景、網格與出血線) -->
+            <!-- 多工作區域渲染層 -->
             <g id="artboardsLayer"></g>
             <!-- 向量與圖片作品層 -->
             <g id="artworkLayer"></g>
@@ -207,37 +222,72 @@
 
       <!-- 頁籤 1：屬性 -->
       <div class="panel-content active" id="tab-properties">
-        <!-- 1. 影像描圖面板 -->
+        <!-- 1. 進階影像描圖面板 -->
         <div class="prop-section highlight-box" id="imageTraceProps" style="display:none;">
-          <div class="prop-title" style="color:#ff9a00;">🖼️ 影像描圖 (點陣轉向量)</div>
-          <p class="hint-text">目前為嵌入點陣原圖（可直接裁切遮罩或保持原圖匯出），若需編輯向量節點請點擊下方轉換：</p>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span class="prop-title" style="color:#ff9a00;margin:0;">🖼️ 影像描圖 (輪廓向量化)</span>
+            <label class="chk-label" style="font-size:10px;color:#4da3ff;" title="即時在畫布上預覽描圖輪廓效果">
+              <input type="checkbox" id="chkTracePreview" /> 即時預覽
+            </label>
+          </div>
+
           <div class="input-group" style="margin-bottom:6px;">
             <label style="min-width:52px;">預設模式</label>
             <select id="selTracePreset" class="dark-select">
-              <option value="bw">黑白 Logo (單色高對比)</option>
-              <option value="color3">3 色簡約向量插畫</option>
-              <option value="color6" selected>6 色標準向量插畫</option>
-              <option value="color16">16 色高細節插畫</option>
+              <option value="bw">黑白 Logo / 線稿 (單色閾值)</option>
+              <option value="grayscale">灰階階層 (明暗分層)</option>
+              <option value="color" selected>彩色向量插畫 (自訂色數)</option>
             </select>
           </div>
-          <div class="prop-grid" style="margin-bottom:6px;">
-            <div class="input-group"><label>平滑</label><input type="number" id="inpTraceSmooth" value="1" min="0" max="5" step="0.5" /></div>
-            <label class="chk-label"><input type="checkbox" id="chkTraceIgnoreWhite" checked /> 忽略白底</label>
+
+          <!-- 黑白閾值滑桿 (黑白模式顯示) -->
+          <div id="traceThresholdRow" style="display:none;margin-bottom:6px;">
+            <div style="display:flex;justify-content:space-between;font-size:10px;color:#bbb;margin-bottom:2px;">
+              <span>黑白閾值 (Threshold)</span>
+              <span id="lblTraceThreshold" style="color:#ff9a00;font-weight:700;">145</span>
+            </div>
+            <input type="range" id="rngTraceThreshold" min="10" max="245" value="145" style="width:100%;accent-color:#ff9a00;" />
           </div>
-          <button class="menu-btn primary" id="btnExpandTrace" style="width:100%;justify-content:center;">✨ 展開為可編輯向量路徑</button>
+
+          <!-- 色彩數量滑桿 (灰階/彩色模式顯示) -->
+          <div id="traceColorsRow" style="margin-bottom:6px;">
+            <div style="display:flex;justify-content:space-between;font-size:10px;color:#bbb;margin-bottom:2px;">
+              <span>色彩 / 階層數量</span>
+              <span id="lblTraceColors" style="color:#4da3ff;font-weight:700;">6 色</span>
+            </div>
+            <input type="range" id="rngTraceColors" min="2" max="16" value="6" style="width:100%;accent-color:#2680eb;" />
+          </div>
+
+          <!-- 路徑平滑度 & 忽略雜點 -->
+          <div class="prop-grid" style="margin-bottom:6px;">
+            <div class="input-group" title="數值越高，曲線越滑順且錨點越精簡">
+              <label style="min-width:34px;">平滑度</label>
+              <input type="number" id="inpTraceSmooth" value="1.5" min="0" max="8" step="0.5" />
+            </div>
+            <div class="input-group" title="過濾小於此像素面積的孤立雜點">
+              <label style="min-width:38px;">去雜點</label>
+              <input type="number" id="inpTraceNoise" value="6" min="0" max="100" step="1" />
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <label class="chk-label"><input type="checkbox" id="chkTraceIgnoreWhite" checked /> 忽略白底</label>
+            <label class="chk-label"><input type="checkbox" id="chkTraceKeepSource" /> 保留原底圖</label>
+          </div>
+
+          <button class="menu-btn primary" id="btnExpandTrace" style="width:100%;justify-content:center;">✨ 展開為可編輯貝茲向量</button>
         </div>
 
-        <!-- 2. 工作區域設定 (直接下拉切換編輯目標畫板 + 可收合頁序清單) -->
+        <!-- 2. 工作區域設定 -->
         <div class="prop-section" id="artboardProps">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
             <span class="prop-title" style="margin:0;">工作區域 (<span id="lblArtboardCount">1</span> 個畫板)</span>
-            <button class="icon-action-btn" id="btnEditArtboards" title="切換工作區域編輯模式 (Shift+O)：可用滑鼠拖曳縮放或 Alt+拖曳複製">✂️ 編輯畫板</button>
+            <button class="icon-action-btn" id="btnEditArtboards" title="切換工作區域編輯模式 (Shift+O)">✂️ 編輯畫板</button>
           </div>
 
-          <!-- 直接下拉選擇目前要編輯/對齊的作用中工作區 -->
           <div class="input-group" style="margin-bottom:6px;">
             <label style="min-width:52px;">目前畫板</label>
-            <select id="selActiveArtboard" class="dark-select" title="選擇目前要編輯、對齊或修改尺寸的作用中工作區">
+            <select id="selActiveArtboard" class="dark-select">
               <option value="ab_1">01 - 工作區域 1</option>
             </select>
           </div>
@@ -262,11 +312,10 @@
             <div class="input-group"><label>H</label><input type="number" id="inpArtH" value="297" step="1" /><span class="unit-tag">mm</span></div>
           </div>
           <div style="display:flex;gap:4px;margin-bottom:6px;">
-            <button class="icon-action-btn" id="btnDuplicateArtboard" style="flex:1;" title="複製目前工作區（含內部物件）並排在右側">+ 複製工作區</button>
-            <button class="icon-action-btn" id="btnDeleteArtboard" style="color:#ff6b6b;" title="刪除目前作用中的工作區">刪除</button>
+            <button class="icon-action-btn" id="btnDuplicateArtboard" style="flex:1;">+ 複製工作區</button>
+            <button class="icon-action-btn" id="btnDeleteArtboard" style="color:#ff6b6b;">刪除</button>
           </div>
 
-          <!-- 可收合的工作區域頁序清單（預設收合節省空間，點擊展開調整前後順序或雙擊改名） -->
           <button type="button" id="btnToggleArtboardList" class="icon-action-btn" style="width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
             <span id="lblActiveAbSummary">▸ 調整畫板頁序 / 重新命名</span>
             <span style="font-size:10px;opacity:0.75;">展開</span>
@@ -294,10 +343,10 @@
             <div class="input-group"><label>圓角</label><input type="number" id="inpRx" min="0" step="1" placeholder="0" /></div>
           </div>
           <div class="action-grid">
-            <button class="icon-action-btn" id="btnFlipH" title="水平鏡射翻轉">⇆ 水平</button>
-            <button class="icon-action-btn" id="btnFlipV" title="垂直鏡射翻轉">⇅ 垂直</button>
-            <button class="icon-action-btn" id="btnOutlineStroke" title="將筆畫粗細轉換為封閉外框面積">筆畫轉框</button>
-            <button class="icon-action-btn" id="btnDupRepeat" title="再次變形/複製 (Ctrl+D)">重複 ⌘D</button>
+            <button class="icon-action-btn" id="btnFlipH">⇆ 水平</button>
+            <button class="icon-action-btn" id="btnFlipV">⇅ 垂直</button>
+            <button class="icon-action-btn" id="btnOutlineStroke">筆畫轉框</button>
+            <button class="icon-action-btn" id="btnDupRepeat">重複 ⌘D</button>
           </div>
         </div>
 
@@ -317,7 +366,7 @@
             <span>填色色碼</span>
             <div class="color-picker-wrap">
               <input type="color" id="inpFillColor" value="#ffffff" />
-              <button class="icon-action-btn" id="btnSaveSwatch" title="將目前填色加入色票庫">+色票</button>
+              <button class="icon-action-btn" id="btnSaveSwatch">+色票</button>
             </div>
           </div>
 
@@ -330,7 +379,7 @@
               <div class="input-group" style="width:74px;"><label>∠</label><input type="number" id="inpGradAngle" value="0" step="15" /></div>
             </div>
             <div class="grad-slider-wrap">
-              <div id="gradPreviewBar" class="grad-preview-bar" title="點擊下方空白處新增漸層色標；往下拖曳色標可刪除"></div>
+              <div id="gradPreviewBar" class="grad-preview-bar"></div>
               <div id="gradStopsTrack" class="grad-stops-track"></div>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
@@ -422,9 +471,9 @@
           <div class="color-row">
             <span>對齊基準 (Align To)：</span>
             <div style="display:flex;gap:4px;">
-              <button class="icon-action-btn active-mini" data-alignto="artboard" title="對齊工作區域">畫板</button>
-              <button class="icon-action-btn" data-alignto="selection" title="對齊選取範圍">選取</button>
-              <button class="icon-action-btn" data-alignto="key" title="對齊關鍵物件 (先多選再點一下基準物件)">關鍵物件</button>
+              <button class="icon-action-btn active-mini" data-alignto="artboard">畫板</button>
+              <button class="icon-action-btn" data-alignto="selection">選取</button>
+              <button class="icon-action-btn" data-alignto="key">關鍵物件</button>
             </div>
           </div>
         </div>
@@ -432,19 +481,19 @@
         <div class="prop-section">
           <div class="prop-title">路徑管理員 (Pathfinder)</div>
           <div class="pathfinder-4-grid">
-            <button class="pf-icon-btn" data-pf="unite" title="聯集 (Unite)：合併重疊形狀為單一外框">
+            <button class="pf-icon-btn" data-pf="unite">
               <svg viewBox="0 0 28 24"><path d="M4 4h11v5h9v11H13v-5H4z" fill="#e8e8e8" stroke="#fff" stroke-width="1"/></svg>
               <span>聯集</span>
             </button>
-            <button class="pf-icon-btn" data-pf="subtract" title="減去上層 (Minus Front)：用上方物件挖空下方">
+            <button class="pf-icon-btn" data-pf="subtract">
               <svg viewBox="0 0 28 24"><path d="M4 4h11v5h-2v6h2v5H4z" fill="#e8e8e8"/><rect x="13" y="9" width="11" height="11" fill="none" stroke="#aaa" stroke-dasharray="2 1"/></svg>
               <span>減去上層</span>
             </button>
-            <button class="pf-icon-btn" data-pf="intersect" title="交集 (Intersect)：僅保留重疊區域">
+            <button class="pf-icon-btn" data-pf="intersect">
               <svg viewBox="0 0 28 24"><rect x="4" y="4" width="11" height="11" fill="none" stroke="#888" stroke-dasharray="2 1"/><rect x="13" y="9" width="11" height="11" fill="none" stroke="#888" stroke-dasharray="2 1"/><rect x="13" y="9" width="2" height="6" fill="#e8e8e8"/></svg>
               <span>交集</span>
             </button>
-            <button class="pf-icon-btn" data-pf="exclude" title="差集 (Exclude)：挖空重疊部分">
+            <button class="pf-icon-btn" data-pf="exclude">
               <svg viewBox="0 0 28 24"><rect x="4" y="4" width="11" height="11" fill="#e8e8e8"/><rect x="13" y="9" width="11" height="11" fill="#e8e8e8"/><rect x="13" y="9" width="2" height="6" fill="#262626"/></svg>
               <span>差集</span>
             </button>
@@ -483,8 +532,8 @@
             <div id="fontDropdownList" style="display:none;position:absolute;left:0;right:0;top:48px;max-height:280px;overflow-y:auto;background:#1e1e1e;border:1px solid #444;border-radius:4px;z-index:999;box-shadow:0 8px 24px rgba(0,0,0,0.6);"></div>
 
             <div style="display:flex;gap:4px;">
-              <button class="icon-action-btn" id="btnLoadLocalFonts" style="flex:1;" title="讀取電腦內安裝的所有字型">讀取本機字體</button>
-              <button class="icon-action-btn" id="btnImportFontFile" style="flex:1;" title="匯入 .ttf / .otf 字型檔永久存入資料庫">+ 匯入字型檔</button>
+              <button class="icon-action-btn" id="btnLoadLocalFonts" style="flex:1;">讀取本機字體</button>
+              <button class="icon-action-btn" id="btnImportFontFile" style="flex:1;">+ 匯入字型檔</button>
               <input type="file" id="fontFileInput" accept=".ttf,.otf,.woff,.woff2" style="display:none" />
             </div>
           </div>
@@ -500,7 +549,7 @@
                 <option value="900">特粗 (900)</option>
               </select>
             </div>
-            <div class="input-group"><label>字距</label><input type="number" id="inpLetterSpacing" value="0" step="1" title="字元間距 (Tracking)" /></div>
+            <div class="input-group"><label>字距</label><input type="number" id="inpLetterSpacing" value="0" step="1" /></div>
             <div class="input-group"><label>行距</label><input type="number" id="inpLineHeight" value="1.2" min="0.5" max="4" step="0.1" /></div>
           </div>
         </div>
@@ -508,14 +557,14 @@
         <div class="prop-section">
           <div class="prop-title">段落對齊與書寫方向 (Paragraph)</div>
           <div class="action-grid" style="margin-bottom:6px;">
-            <button class="icon-action-btn" data-textalign="start" title="文字靠左/靠上對齊">靠左</button>
-            <button class="icon-action-btn" data-textalign="middle" title="文字置中對齊">置中</button>
-            <button class="icon-action-btn" data-textalign="end" title="文字靠右/靠下對齊">靠右</button>
-            <button class="icon-action-btn" id="btnTextPathOffset" title="調整路徑文字起始偏移">+偏移</button>
+            <button class="icon-action-btn" data-textalign="start">靠左</button>
+            <button class="icon-action-btn" data-textalign="middle">置中</button>
+            <button class="icon-action-btn" data-textalign="end">靠右</button>
+            <button class="icon-action-btn" id="btnTextPathOffset">+偏移</button>
           </div>
           <div style="display:flex;gap:4px;">
-            <button class="icon-action-btn active-mini" data-writingmode="horizontal-tb" style="flex:1;" title="傳統橫向書寫">橫排文字 (→)</button>
-            <button class="icon-action-btn" data-writingmode="vertical-rl" style="flex:1;" title="繁體中文直式書寫（由上而下、英數字正立）">直排文字 (↓)</button>
+            <button class="icon-action-btn active-mini" data-writingmode="horizontal-tb" style="flex:1;">橫排文字 (→)</button>
+            <button class="icon-action-btn" data-writingmode="vertical-rl" style="flex:1;">直排文字 (↓)</button>
           </div>
         </div>
 
@@ -549,7 +598,7 @@
   <div class="statusbar">
     <span id="statusTool">工具: 選取工具 (V)</span>
     <span id="statusCoords">X: 0, Y: 0</span>
-    <span id="statusHint" style="color:#888;">提示：Alt+滾輪縮放畫布 / Ctrl+滾輪左右橫移畫布；Shift+O 編輯或 Alt+拖曳複製工作區</span>
+    <span id="statusHint" style="color:#888;">提示：+ / - 在路徑上增減錨點；Shift+C 轉換尖角與平滑曲線</span>
   </div>
 
   <!-- 多格式匯出視窗 -->
@@ -596,8 +645,9 @@
       </div>
       <div class="modal-body">
         <div class="shortcut-row"><span>選取 / 直接選取</span><span><kbd>V</kbd> / <kbd>A</kbd></span></div>
-        <div class="shortcut-row"><span>鋼筆 / 鉛筆工具</span><span><kbd>P</kbd> / <kbd>N</kbd></span></div>
-        <div class="shortcut-row"><span>形狀建立程式 (合併/削去)</span><kbd>Shift + M</kbd></div>
+        <div class="shortcut-row"><span>鋼筆 / 增加 / 刪除錨點</span><span><kbd>P</kbd> / <kbd>+</kbd> / <kbd>-</kbd></span></div>
+        <div class="shortcut-row"><span>錨點轉換工具 (尖角/曲線)</span><kbd>Shift + C</kbd></div>
+        <div class="shortcut-row"><span>鉛筆工具 / 形狀建立程式</span><span><kbd>N</kbd> / <kbd>Shift + M</kbd></span></div>
         <div class="shortcut-row"><span>工作區域工具 (縮放/複製畫板)</span><kbd>Shift + O</kbd></div>
         <div class="shortcut-row"><span>矩形 / 橢圓 / 線段</span><span><kbd>M</kbd> / <kbd>L</kbd> / <kbd>\</kbd></span></div>
         <div class="shortcut-row"><span>文字 / 漸層 / 滴管</span><span><kbd>T</kbd> / <kbd>G</kbd> / <kbd>I</kbd></span></div>
@@ -605,13 +655,11 @@
         <div class="shortcut-row"><span>左右水平捲動畫布 (Ai 原生滾輪)</span><kbd>Ctrl + 滾輪</kbd></div>
         <div class="shortcut-row"><span>手形平移 / 縮放工具</span><span><kbd>H</kbd> (<kbd>Space</kbd>) / <kbd>Z</kbd></span></div>
         <div class="shortcut-row"><span>Alt + 拖曳物件/畫板</span><kbd>原地複製物件或工作區</kbd></div>
-        <div class="shortcut-row"><span>Shift + 拖曳物件</span><kbd>鎖定 X/Y/45° 軸向</kbd></div>
         <div class="shortcut-row"><span>再次變形 / 重複複製</span><kbd>Ctrl + D</kbd></div>
         <div class="shortcut-row"><span>群組 / 解散群組</span><span><kbd>Ctrl + G</kbd> / <kbd>Shift+G</kbd></span></div>
         <div class="shortcut-row"><span>製作 / 釋放剪裁遮罩</span><span><kbd>Ctrl + 7</kbd> / <kbd>Alt+7</kbd></span></div>
         <div class="shortcut-row"><span>文字建立外框 (轉路徑)</span><kbd>Ctrl + Shift + O</kbd></div>
-        <div class="shortcut-row"><span>顯示/隱藏尺標</span><kbd>Ctrl + R</kbd></div>
-        <div class="shortcut-row"><span>智慧參考線開關</span><kbd>Ctrl + U</kbd></div>
+        <div class="shortcut-row"><span>顯示/隱藏尺標 / 智慧參考線</span><span><kbd>Ctrl + R</kbd> / <kbd>Ctrl + U</kbd></span></div>
         <div class="shortcut-row"><span>外框線骨架檢視</span><kbd>Ctrl + Y</kbd></div>
         <div class="shortcut-row"><span>切換填色/筆畫 / 互換</span><span><kbd>X</kbd> / <kbd>Shift + X</kbd></span></div>
         <div class="shortcut-row"><span>預設白底黑框 / 無色</span><span><kbd>D</kbd> / <kbd>/</kbd></span></div>
@@ -619,7 +667,7 @@
     </div>
   </div>
 
-  <!-- 依序載入主控核心與獨立功能模組 (保證無跨網域問題) -->
+  <!-- 依序載入主控核心與獨立功能模組 -->
   <script src="js/core.js"></script>
   <script src="js/artboard.js"></script>
   <script src="js/tools.js"></script>

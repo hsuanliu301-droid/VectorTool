@@ -1,10 +1,3 @@
-以下為你整理好的最新 **`INFO.md`** 專案架構規格書（已完整同步至目前的「**多工作區域與頁序管理**」、「**IndexedDB 永久字體庫與雙軌驗證**」、「**懸停/滾輪即時預覽字體選單**」、「**直排 `<tspan>` 逐字排版與直立英數字外框**」，以及「**Adobe Illustrator 原生滾輪操控**」）。
-
-以後開新對話或需要除錯、擴充功能時，只要把這份 `INFO.md` 貼給我，我就能立刻掌握全部模組介面與狀態結構，直接產出完全銜接的程式碼。
-
----
-
-```markdown
 # Vector Studio — 專案架構與功能規格書 (INFO.md)
 
 ## 1. 專案概述
@@ -13,7 +6,8 @@
 - **外部依賴 (CDN)**：
   - `paper.js` (`0.12.18`)：無頭向量布林運算（聯集、減去上層、交集、差集）
   - `opentype.js` (`1.3.4`)：字型輪廓解析、文字建立外框（轉貝茲路徑）
-  - `jspdf` (`2.5.1`)：PDF 向量文件匯出
+  - `jspdf` (`2.5.1`)：多頁 PDF 向量文件匯出
+  - `jszip` (`3.10.1`)：多工作區批次匯出 SVG / PNG / JPG / WebP 自動壓縮打包
 
 ---
 
@@ -26,117 +20,13 @@ VectorStudio/
 │   └── studio.css      # 深色專業介面樣式、面板佈局、控制點與參考線樣式
 ├── INFO.md             # 本專案架構說明文件
 └── js/
-    ├── core.js         # 主控核心 (window.VS)：全域 state、SVG 渲染引擎、多工作區渲染、Undo/Redo、群組/遮罩/隔離模式
+    ├── core.js         # 主控核心 (window.VS)：全域 state、SVG 渲染引擎（支援 subPaths 複合輪廓）、多工作區渲染、Undo/Redo、群組/遮罩/隔離模式
     ├── artboard.js     # 多工作區域管理與頁序排序 (▲/▼)、預設規格 (A4/A3/B4/名片/IG/FHD)、動態尺標與輔助參考線
-    ├── tools.js        # 繪圖工具、工作區域編輯 (Shift+O)、即時圓角小圓點、形狀建立程式 (Shift+M)、Ai 原生滾輪操控
-    ├── typography.js   # 專業文字排版、自訂懸停/滾輪預覽字體選單、IndexedDB 永久字體庫、直排文字與建立外框 (Ctrl+Shift+O)
+    ├── tools.js        # 繪圖工具、鋼筆增減錨點 (+/-) 與轉換錨點 (Shift+C)、工作區域編輯 (Shift+O)、即時圓角小圓點、形狀建立程式 (Shift+M)、Ai 原生滾輪操控
+    ├── typography.js   # 專業文字排版、自訂懸停/滾輪預覽字體選單、IndexedDB 永久字體庫、直排文字與獨立字元建立外框 (Ctrl+Shift+O)
     ├── gradient.js     # 互動式漸層編輯器（線性/放射狀漸層、色標拖曳增刪、畫布漸層方向拉桿）
     ├── align.js        # 對齊與均分物件（對齊畫板 / 選取範圍 / 關鍵物件）與圖層前後順序排列
-    ├── trace.js        # 點陣圖片轉向量路徑（影像描圖 Image Trace：黑白 / 多色分層）
-    ├── shortcuts.js    # Adobe Illustrator 快捷鍵系統與鍵盤事件監聽（含 Delete 刪除工作區/物件）
-    ├── io.js           # .vsai 專案工作檔儲存/開啟、SVG/點陣圖置入、多格式匯出 (SVG/PDF/PNG/JPG/WebP)
-    └── draft.js        # 瀏覽器自動暫存草稿恢復機制
-
-```
-
----
-
-## 3. 核心資料結構 (`window.VS.state`)
-
-所有子模組透過 `init(vs)` 接收 `window.VS` 實例，並統一透過 `vs.pushHistory()` 記錄歷史快照、`vs.renderAll()` 觸發畫面重繪。
-
-```javascript
-window.VS.state = {
-  tool: 'select',              // 目前工具: 'select' | 'direct' | 'pen' | 'pencil' | 'shapebuilder' | 'line' | 'rect' | 'ellipse' | 'star' | 'text' | 'gradient' | 'eyedropper' | 'artboard' | 'hand' | 'zoom'
-  spacePanning: false,         // 空白鍵暫時平移狀態
-  ctrlTempSelect: false,
-  shapes: [],                  // 畫布所有物件陣列（幾何、路徑、文字、點陣圖）
-  selectedIds: [],             // 目前選取的物件 ID 陣列
-  keyObjectId: null,           // 對齊關鍵物件 ID
-  isolatedGroupId: null,       // 隔離編輯模式中的群組/遮罩 ID
-  outlineView: false,          // Ctrl+Y 外框線骨架檢視模式
-  activeColorTarget: 'fill',   // 'fill' | 'stroke'
-  currentFill: '#2680eb',
-  currentStroke: '#000000',
-  currentStrokeWidth: 2,
-  zoom: 1,
-  panX: 80,
-  panY: 40,
-
-  // 多工作區域陣列（支援無限新增、拖曳縮放、Alt+複製、▲/▼ 調整頁序）
-  artboards: [
-    { id: 'ab_1', name: '工作區域 1', x: 0, y: 0, width: 794, height: 1123 }
-  ],
-  activeArtboardId: 'ab_1',    // 目前作用中的工作區域 ID
-  artboardW: 794,              // 與 activeArtboard.width 同步（向下相容匯出與對齊模組）
-  artboardH: 1123,             // 與 activeArtboard.height 同步
-
-  unit: 'mm',                  // 'mm' | 'px' (96 DPI: 1mm = 3.7795275591px)
-  showBleed: false,            // 3mm 印刷出血線顯示開關
-  showRulers: true,            // 上方/左側動態尺標顯示開關
-  smartGuides: true,           // 智慧吸附參考線開關
-  userGuides: [],              // 使用者從尺標拉出的參考線 { id, axis: 'x'|'y', pos }
-  swatches: [...],             // 全域色票陣列
-  history: [],                 // JSON 字串快照堆疊（最多 50 步）
-  historyIndex: -1,
-  lastTransform: null,         // { dx, dy } 供 Ctrl+D 再次變形複製
-  penPath: null,
-  selectedAnchor: null
-};
-
-```
-
----
-
-## 4. 已實作的關鍵架構與機制（修改時請務必保留）
-
-### A. 多工作區域與頁序管理 (`core.js` + `artboard.js` + `tools.js`)
-
-* **渲染層級**：`<g id="artboardsLayer">` 依 `state.artboards` 陣列順序渲染每個工作區的白色底板、輔助網格、3mm 出血線，以及左上角編號標籤（`01 - 名稱`、`02 - 名稱`）。
-* **互動編輯 (`tool === 'artboard'` / `Shift + O`)**：
-* 拖曳 8 個白色控制點可縮放工作區大小（按 `Shift` 等比例）。
-* 拖曳工作區內部可連同該工作區內的設計物件一起移動。
-* 按住 **`Alt` + 拖曳**工作區可複製出新工作區（含內部物件）。
-* 在空白處拖曳可框選建立新工作區；按 `Delete` 可刪除作用中工作區（至少保留 1 個）。
-
-
-* **頁序調整清單 (`#artboardList`)**：右側「屬性 → 工作區域」面板內建可收合的「畫板頁序」清單（預設收合節省空間），展開後可用 `▲` / `▼` 調整陣列順序（決定 `01`/`02` 編號與未來多頁匯出順序），雙擊名稱可重新命名。
-
-### B. 專業文字排版與永久字體庫 (`typography.js` + `core.js`)
-
-* **自訂懸停/滾輪預覽選單 (`#btnFontPicker` + `#fontDropdownList`)**：
-* 取代原生 `<select>`，支援滑鼠移入（`mouseenter` / `mousemove`）與滾輪滾動（`scroll` + `elementFromPoint`）時即時預覽字體在畫布上的效果；點擊才正式寫入歷史紀錄，點外部自動還原。
-
-
-* **IndexedDB 永久字體庫 (`VectorStudioFontsDB`)**：
-* 透過「`+ 匯入字型檔`」匯入 `.ttf` / `.otf` / `.woff` / `.woff2` 時，使用安全英數識別碼（`custom_font_<timestamp>`）搭配 `Blob URL` 註冊 `FontFace`，並同時以 `opentype.js` 雙軌驗證輪廓，永久寫入 IndexedDB（重新整理自動還原，並提供 `✕` 刪除鈕）。
-
-
-* **內建繁中免費商用字庫**：內建 14+ 款繁體中文書法毛筆（佑字肅/舞/墨、霞鶩文楷、Klee One）、古籍明朝、黑體與圓體。
-* **直排文字精準排版**：
-* `core.js` 在渲染 `writingMode === 'vertical-rl'` 時，不使用易受缺表影響的原生 CSS `writing-mode`，而是改用 `<tspan>` 逐字置中並固定垂直步進（`stepY = fs * 1.12 + ls`），徹底避免缺乏 `vmtx` 垂直度量表的字型發生中文字上下重疊，且英數字皆保持字字正立。
-* 按 `Ctrl + Shift + O` 可將橫排或直排文字轉為真實貝茲向量外框路徑。
-
-
-
-### C. Adobe Illustrator 原生快捷鍵與滾輪操控 (`tools.js` + `shortcuts.js`)
-
-* **滾輪操控（掛載於 `window` 捕獲階段 `{ passive: false, capture: true }`）**：
-* **`Alt + 滾輪`**：以滑鼠游標為中心放大 / 縮小畫布。
-* **`Ctrl + 滾輪`**：將垂直滾輪轉換為水平左右平移（`panX`），並徹底攔截瀏覽器預設網頁縮放。
-* **直接滾輪**：上下垂直捲動（觸控板雙指左右滑動亦支援）。
-
-
-* **核心快捷鍵**：`V` 選取、`A` 直接選取、`P` 鋼筆、`N` 鉛筆、`Shift+M` 形狀建立程式、`Shift+O` 工作區域工具、`T` 文字、`G` 漸層、`I` 滴管、`H`/`Space` 手形、`Z` 縮放、`Ctrl+Z`/`Ctrl+Shift+Z` 復原重做、`Ctrl+D` 重複變形、`Ctrl+G`/`Ctrl+Shift+G` 群組解散、`Ctrl+7`/`Ctrl+Alt+7` 遮罩與釋放、`Ctrl+Shift+O` 文字建立外框、`Ctrl+Y` 外框檢視、`Ctrl+R` 尺標、`Ctrl+U` 智慧參考線。
-
----
-
-## 5. 待擴充 / 可優化項目（未來開發方向）
-
-1. **多工作區域匯出 (`io.js`)**：目前 `io.js` 依 `state.artboardW` / `state.artboardH` 匯出單一畫板，未來可擴充為「匯出全部工作區（多頁 PDF 或打包多張 PNG/SVG）」或「指定工作區編號範圍匯出」。
-2. **草稿自動暫存同步 (`draft.js`)**：確認 `draft.js` 完整序列化並還原 `state.artboards` 與 `state.activeArtboardId`。
-3. **漸層多工作區支援 (`gradient.js`)**：確保物件在不同工作區位置時，漸層座標映射準確。
-
-```
-
-```
+    ├── trace.js        # 進階影像描圖（黑白閾值 / 灰階 / 多色輪廓追蹤 Moore-Neighbor + RDP 平滑簡化 + 雜點過濾 + 即時預覽）
+    ├── shortcuts.js    # Adobe Illustrator 快捷鍵系統與鍵盤事件監聽
+    ├── io.js           # .vsai 專案工作檔儲存/開啟、SVG/點陣圖置入、多工作區勾選匯出與進度條 (SVG/PDF/PNG/JPG/WebP + ZIP)
+    └── draft.js        # IndexedDB 自動暫存草稿恢復機制

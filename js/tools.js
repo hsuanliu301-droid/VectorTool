@@ -31,8 +31,36 @@ window.VS.modules.tools = {
     this.vs.renderAll();
   },
 
-  // 將基本幾何轉為可編輯貝茲路徑
+  // 將基本幾何或複合外框字轉為可編輯貝茲路徑
   convertShapeToPath(s) {
+    // 若為帶有內孔的複合外框字元（如「口」、「日」、「A」、「O」），展開為可編輯的獨立子路徑群組並保持中空
+    if (s.type === 'path' && s.subPaths && s.subPaths.length > 1 && (!s.points || s.points.length === 0)) {
+      const shapes = this.vs.state.shapes;
+      const idx = shapes.findIndex(item => item.id === s.id);
+      if (idx !== -1) {
+        const subGroupId = s.groupId || this.vs.genId('grp');
+        const expanded = s.subPaths.map((pts, i) => ({
+          id: i === 0 ? s.id : this.vs.genId('path'),
+          type: 'path',
+          name: `${s.name} (筆畫 ${i + 1})`,
+          groupId: subGroupId,
+          points: pts,
+          closed: true,
+          rotation: s.rotation || 0,
+          fill: i === 0 ? s.fill : '#ffffff',
+          stroke: s.stroke,
+          strokeWidth: s.strokeWidth,
+          fillRule: 'evenodd',
+          opacity: s.opacity ?? 1,
+          dashed: false,
+          visible: true,
+          locked: false
+        }));
+        shapes.splice(idx, 1, ...expanded);
+        return expanded[0];
+      }
+    }
+
     if (s.type === 'path') return s;
     const pts = [];
     if (s.type === 'rect') {
@@ -240,7 +268,7 @@ window.VS.modules.tools = {
     if (activeTool === 'direct' && s.selectedIds.length > 0) {
       s.selectedIds.forEach(id => {
         const shape = s.shapes.find(item => item.id === id);
-        if (!shape || shape.type !== 'path' || !shape.points) return;
+        if (!shape || shape.type !== 'path' || !shape.points || shape.points.length === 0) return;
 
         const outline = document.createElementNS('http://www.w3.org/2000/svg', 'path');
         outline.setAttribute('d', this.vs.buildPathD(shape.points, shape.closed));
@@ -335,7 +363,6 @@ window.VS.modules.tools = {
     const targetsX = [...s.userGuides.filter(g => g.axis === 'x').map(g => g.pos)];
     const targetsY = [...s.userGuides.filter(g => g.axis === 'y').map(g => g.pos)];
 
-    // 納入所有工作區域的邊緣與中心線供智慧吸附
     (s.artboards || []).forEach(ab => {
       targetsX.push(ab.x, ab.x + ab.width / 2, ab.x + ab.width);
       targetsY.push(ab.y, ab.y + ab.height / 2, ab.y + ab.height);
@@ -689,8 +716,8 @@ window.VS.modules.tools = {
         if (hitId) {
           const shape = s.shapes.find(item => item.id === hitId);
           if (shape && !shape.locked && shape.type !== 'image') {
-            this.convertShapeToPath(shape);
-            s.selectedIds = [shape.id];
+            const converted = this.convertShapeToPath(shape);
+            s.selectedIds = [converted.id];
             s.selectedAnchor = null;
             this.vs.renderAll();
           }
@@ -717,7 +744,6 @@ window.VS.modules.tools = {
           const hitShape = s.shapes.find(item => item.id === hitId);
           if (!hitShape || hitShape.locked) return;
 
-          // 自動偵測此物件所在的工作區，並將其設為當前作用中工作區
           const sb = this.vs.getShapeBBox(hitShape);
           const scx = sb.x + sb.width / 2, scy = sb.y + sb.height / 2;
           const ownerAb = (s.artboards || []).find(a =>
@@ -765,7 +791,6 @@ window.VS.modules.tools = {
           };
           this.vs.renderAll();
         } else {
-          // 點擊某個工作區的空白底板時，也直接將該工作區切換為「作用中工作區」
           const clickedAb = [...(s.artboards || [])].reverse().find(a =>
             pt.x >= a.x && pt.x <= a.x + a.width && pt.y >= a.y && pt.y <= a.y + a.height
           );

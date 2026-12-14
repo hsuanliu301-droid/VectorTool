@@ -59,6 +59,10 @@ window.VS = {
       viewport: document.getElementById('viewport')
     };
 
+    if (this.dom.viewport) {
+      this.dom.viewport.style.position = 'relative';
+    }
+
     if (window.paper) {
       const offCanvas = document.createElement('canvas');
       paper.setup(offCanvas);
@@ -194,7 +198,6 @@ window.VS = {
     this.renderAll();
   },
 
-  // 計算單行文字視覺寬度（區分全形中文字與半形英數字）
   measureLineVisualWidth(lineStr, fontSize, letterSpacing = 0) {
     const chars = Array.from(lineStr || '');
     if (chars.length === 0) return fontSize * 0.5;
@@ -398,6 +401,7 @@ window.VS = {
         label.setAttribute('font-family', 'sans-serif');
         label.setAttribute('fill', isActive ? '#4da3ff' : '#999999');
         label.setAttribute('pointer-events', 'none');
+        label.style.cssText = 'position:static !important; transform:none !important;';
         label.textContent = `${numStr} - ${ab.name || `工作區域 ${idx + 1}`}${isActive ? ' (作用中)' : ''}`;
         layer.appendChild(label);
       }
@@ -467,6 +471,8 @@ window.VS = {
       const tx = Number.isFinite(s.x) ? s.x : 0;
       const ty = Number.isFinite(s.y) ? s.y : 0;
 
+      // 徹底隔離 studio.css 可能對 text 元素施加的 position/transform/x/y 樣式干擾
+      el.style.cssText = 'position:static !important; transform:none !important; user-select:none; cursor:text;';
       el.setAttribute('font-size', fs);
       el.setAttribute('font-weight', s.fontWeight || '400');
       el.setAttribute('font-family', s.fontFamily || "'Noto Sans TC', sans-serif");
@@ -494,6 +500,7 @@ window.VS = {
           const chars = Array.from(lineStr);
           chars.forEach((ch, rowIdx) => {
             const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+            tspan.style.cssText = 'position:static !important; transform:none !important;';
             tspan.setAttribute('x', colX);
             tspan.setAttribute('y', ty + fs * 0.85 + rowIdx * rowStepY);
             tspan.textContent = ch;
@@ -508,9 +515,9 @@ window.VS = {
         const lineStepY = fs * lh;
         lines.forEach((lineStr, idx) => {
           const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+          tspan.style.cssText = 'position:static !important; transform:none !important;';
           tspan.setAttribute('x', tx);
           tspan.setAttribute('y', ty + idx * lineStepY);
-          // 空行放入零寬空白確保 SVG 不會塌陷該行高度
           tspan.textContent = lineStr === '' ? '\u200B' : lineStr;
           el.appendChild(tspan);
         });
@@ -830,8 +837,8 @@ window.VS = {
       }
     });
 
-    document.getElementById('btnZoomIn').addEventListener('click', () => { this.state.zoom = Math.min(8, state.zoom * 1.25); this.updateTransform(); });
-    document.getElementById('btnZoomOut').addEventListener('click', () => { this.state.zoom = Math.max(0.1, state.zoom * 0.8); this.updateTransform(); });
+    document.getElementById('btnZoomIn').addEventListener('click', () => { this.state.zoom = Math.min(8, this.state.zoom * 1.25); this.updateTransform(); });
+    document.getElementById('btnZoomOut').addEventListener('click', () => { this.state.zoom = Math.max(0.1, this.state.zoom * 0.8); this.updateTransform(); });
     document.getElementById('btnZoomFit').addEventListener('click', () => this.centerArtboard());
 
     const inpFill = document.getElementById('inpFillColor');

@@ -1,4 +1,4 @@
-// ===== 專業文字排版、畫布原地編輯、路徑文字、建立外框與多源字體庫模組 (typography.js) =====
+// ===== 專業文字排版、畫布藍框原地編輯、路徑文字、建立外框與多源字體庫模組 (typography.js) =====
 window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {}, // { fontName: ArrayBuffer } 供 opentype.js 轉外框使用
@@ -7,11 +7,9 @@ window.VS.modules.typography = {
   lastPreviewValue: null,
   activeInlineEditor: null,
 
-  // IndexedDB 永久字體庫設定
   FONT_DB_NAME: 'VectorStudioFontsDB',
   FONT_STORE_NAME: 'custom_fonts',
 
-  // 內建繁體中文免費商用字庫（含 rawUrl 供建立外框時抓取真實向量輪廓）
   builtInFontCatalog: [
     // --- 書法與手寫類 (繁中適用) ---
     {
@@ -168,54 +166,68 @@ window.VS.modules.typography = {
     this.restoreSavedCustomFonts().catch(err => console.warn('還原字體庫略過:', err));
   },
 
-  // ===== 畫布上雙擊文字物件原地直接編輯 =====
+  // ===== 精準貼合藍色選取框的原地文字編輯器（支援 Enter 換行、Ctrl+Enter 或點擊外部完成） =====
   startInlineTextEdit(textObj) {
     if (!textObj || textObj.type !== 'text' || textObj.locked) return;
     this.closeInlineTextEdit(true);
 
     const s = this.vs.state;
     const viewport = this.vs.dom.viewport;
-    if (!viewport) return;
+    const svg = this.vs.dom.svg;
+    if (!viewport || !svg) return;
 
     s.selectedIds = [textObj.id];
     this.vs.renderAll();
 
-    const bbox = this.vs.getShapeBBox(textObj);
-    const screenX = s.panX + bbox.x * s.zoom;
-    const screenY = s.panY + bbox.y * s.zoom;
-    const screenW = Math.max(140, bbox.width * s.zoom + 48);
-    const screenH = Math.max(36, bbox.height * s.zoom + 16);
-    const scaledFontSize = Math.max(12, Math.round((textObj.fontSize || 32) * s.zoom));
+    const vpRect = viewport.getBoundingClientRect();
+    const svgRect = svg.getBoundingClientRect();
+    const offsetX = svgRect.left - vpRect.left;
+    const offsetY = svgRect.top - vpRect.top;
 
-    const origText = textObj.text || '';
+    const origText = (textObj.text !== undefined && textObj.text !== null) ? String(textObj.text) : '';
     const textarea = document.createElement('textarea');
     textarea.value = origText;
     textarea.spellcheck = false;
+
+    const updateEditorGeometry = () => {
+      const bbox = this.vs.getShapeBBox(textObj);
+      const leftPx = offsetX + s.panX + bbox.x * s.zoom;
+      const topPx = offsetY + s.panY + bbox.y * s.zoom;
+      const widthPx = Math.max(120, bbox.width * s.zoom + 32);
+      const heightPx = Math.max(32, bbox.height * s.zoom + 12);
+      const scaledFs = Math.max(12, Math.round((textObj.fontSize || 32) * s.zoom));
+
+      textarea.style.left = `${leftPx}px`;
+      textarea.style.top = `${topPx}px`;
+      textarea.style.width = `${widthPx}px`;
+      textarea.style.height = `${heightPx}px`;
+      textarea.style.fontSize = `${scaledFs}px`;
+      textarea.style.lineHeight = `${textObj.lineHeight || 1.25}`;
+      textarea.style.letterSpacing = `${(textObj.letterSpacing || 0) * s.zoom}px`;
+    };
+
     textarea.style.cssText = `
       position: absolute;
-      left: ${Math.max(4, screenX - 4)}px;
-      top: ${Math.max(4, screenY - 4)}px;
-      min-width: ${screenW}px;
-      min-height: ${screenH}px;
       font-family: ${textObj.fontFamily || "'Noto Sans TC', sans-serif"};
-      font-size: ${scaledFontSize}px;
       font-weight: ${textObj.fontWeight || '400'};
-      letter-spacing: ${(textObj.letterSpacing || 0) * s.zoom}px;
-      line-height: 1.15;
+      text-align: ${textObj.textAnchor === 'middle' ? 'center' : (textObj.textAnchor === 'end' ? 'right' : 'left')};
       color: ${textObj.fill && textObj.fill !== 'none' ? textObj.fill : '#111111'};
-      background: rgba(255, 255, 255, 0.92);
+      background: rgba(255, 255, 255, 0.94);
       border: 2px solid #2680eb;
-      border-radius: 4px;
-      padding: 4px 6px;
+      border-radius: 2px;
+      padding: 2px 4px;
       margin: 0;
       outline: none;
       resize: both;
-      z-index: 500;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+      overflow: hidden;
+      z-index: 600;
+      box-shadow: 0 2px 12px rgba(38, 128, 235, 0.35);
       user-select: text;
       -webkit-user-select: text;
+      white-space: pre;
     `;
 
+    updateEditorGeometry();
     viewport.appendChild(textarea);
     textarea.focus();
     textarea.select();
@@ -224,9 +236,9 @@ window.VS.modules.typography = {
       if (!this.activeInlineEditor) return;
       this.activeInlineEditor = null;
       if (saveChanges) {
-        const finalVal = textarea.value.trim() === '' ? origText : textarea.value;
+        const finalVal = textarea.value === '' ? origText : textarea.value;
         textObj.text = finalVal;
-        textObj.name = `文字: ${finalVal.slice(0, 10)}`;
+        textObj.name = `文字: ${finalVal.replace(/\r?\n/g, ' ').slice(0, 12)}`;
         const inpContent = document.getElementById('inpTextContent');
         if (inpContent) inpContent.value = finalVal;
         if (finalVal !== origText) {
@@ -240,20 +252,23 @@ window.VS.modules.typography = {
     };
 
     textarea.addEventListener('input', () => {
-      textObj.text = textarea.value || ' ';
-      textObj.name = `文字: ${textarea.value.slice(0, 10)}`;
+      textObj.text = textarea.value;
+      textObj.name = `文字: ${textarea.value.replace(/\r?\n/g, ' ').slice(0, 12)}`;
       const inpContent = document.getElementById('inpTextContent');
       if (inpContent) inpContent.value = textarea.value;
       this.vs.renderArtwork();
       if (this.vs.modules.tools) this.vs.modules.tools.renderOverlays();
+      updateEditorGeometry();
     });
 
     textarea.addEventListener('keydown', (e) => {
+      // 阻止事件冒泡至 shortcuts.js，避免打字時誤觸 V / A / P / Backspace 等畫布快捷鍵
       e.stopPropagation();
       if (e.key === 'Escape') {
         e.preventDefault();
         commit(false);
-      } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || !e.shiftKey)) {
+      } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        // Enter 鍵保留為正常換行；Ctrl/Cmd + Enter 完成編輯
         e.preventDefault();
         commit(true);
       }
@@ -640,7 +655,6 @@ window.VS.modules.typography = {
     const s = this.vs.state;
     const hitShape = hitPathId ? s.shapes.find(item => item.id === hitPathId) : null;
 
-    // 若點擊到既有的文字物件，直接進入畫布原地編輯模式
     if (hitShape && hitShape.type === 'text') {
       this.startInlineTextEdit(hitShape);
       return;
@@ -659,7 +673,6 @@ window.VS.modules.typography = {
       return;
     }
 
-    // 一般點擊畫布建立文字：直接產生預設文字並開啟原地輸入框，不用再跳出 browser prompt
     const created = this.insertNewTextObject(pt, 'Vector Studio 設計', null);
     if (created) {
       this.startInlineTextEdit(created);
@@ -678,14 +691,15 @@ window.VS.modules.typography = {
     const newText = {
       id: this.vs.genId('text'),
       type: 'text',
-      name: `文字: ${txt.slice(0, 10)}`,
-      x: pt.x,
-      y: pt.y,
+      name: `文字: ${txt.replace(/\r?\n/g, ' ').slice(0, 12)}`,
+      x: Math.round(pt.x),
+      y: Math.round(pt.y),
       text: txt,
       fontFamily: fontFam,
       fontSize: parseInt(document.getElementById('inpFontSize')?.value, 10) || 36,
       fontWeight: document.getElementById('selFontWeight')?.value || '400',
       letterSpacing: parseFloat(document.getElementById('inpLetterSpacing')?.value) || 0,
+      lineHeight: parseFloat(document.getElementById('inpLineHeight')?.value) || 1.25,
       textAnchor: 'start',
       writingMode: pathRefId ? 'horizontal-tb' : writingMode,
       pathRefId: pathRefId,
@@ -742,8 +756,9 @@ window.VS.modules.typography = {
            (inner.y + inner.height) < (outer.y + outer.height - 0.5);
   },
 
-  // 文字建立外框 (Ctrl + Shift + O)
+  // 文字建立外框 (Ctrl + Shift + O) — 完整支援多行換行（橫排與直排）
   async convertTextToOutlines() {
+    this.closeInlineTextEdit(true);
     const s = this.vs.state;
     const textObjs = s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'text');
     if (textObjs.length === 0) {
@@ -777,33 +792,43 @@ window.VS.modules.typography = {
 
       const fontSize = tObj.fontSize || 36;
       const ls = tObj.letterSpacing || 0;
-      const textStr = tObj.text || 'Text';
-      const chars = Array.from(textStr);
+      const lh = tObj.lineHeight || 1.25;
+      const textStr = (tObj.text !== undefined && tObj.text !== null) ? String(tObj.text) : 'Text';
+      const lines = textStr.split(/\r?\n/);
 
       const charItems = [];
       if (tObj.writingMode === 'vertical-rl') {
-        const stepY = fontSize * 1.12 + ls;
-        chars.forEach((ch, idx) => {
-          const charAdvance = font.getAdvanceWidth(ch, fontSize);
-          const offsetX = tObj.x - charAdvance / 2;
-          const baselineY = tObj.y + fontSize * 0.85 + idx * stepY;
-          charItems.push({ ch, path: font.getPath(ch, offsetX, baselineY, fontSize) });
+        const colStepX = fontSize * lh;
+        const rowStepY = fontSize * 1.12 + ls;
+        lines.forEach((lineStr, colIdx) => {
+          const colX = tObj.x - colIdx * colStepX;
+          Array.from(lineStr).forEach((ch, rowIdx) => {
+            const charAdvance = font.getAdvanceWidth(ch, fontSize);
+            const offsetX = colX - charAdvance / 2;
+            const baselineY = tObj.y + fontSize * 0.85 + rowIdx * rowStepY;
+            charItems.push({ ch, path: font.getPath(ch, offsetX, baselineY, fontSize) });
+          });
         });
       } else {
-        let totalWidth = 0;
-        const advances = chars.map((ch, idx) => {
-          const adv = font.getAdvanceWidth(ch, fontSize);
-          totalWidth += adv + (idx < chars.length - 1 ? ls : 0);
-          return adv;
-        });
+        const lineStepY = fontSize * lh;
+        lines.forEach((lineStr, lineIdx) => {
+          const chars = Array.from(lineStr);
+          let totalWidth = 0;
+          const advances = chars.map((ch, idx) => {
+            const adv = font.getAdvanceWidth(ch, fontSize);
+            totalWidth += adv + (idx < chars.length - 1 ? ls : 0);
+            return adv;
+          });
 
-        let cursorX = tObj.x;
-        if (tObj.textAnchor === 'middle') cursorX -= totalWidth / 2;
-        else if (tObj.textAnchor === 'end') cursorX -= totalWidth;
+          let cursorX = tObj.x;
+          if (tObj.textAnchor === 'middle') cursorX -= totalWidth / 2;
+          else if (tObj.textAnchor === 'end') cursorX -= totalWidth;
+          const lineY = tObj.y + lineIdx * lineStepY;
 
-        chars.forEach((ch, idx) => {
-          charItems.push({ ch, path: font.getPath(ch, cursorX, tObj.y, fontSize) });
-          cursorX += advances[idx] + ls;
+          chars.forEach((ch, idx) => {
+            charItems.push({ ch, path: font.getPath(ch, cursorX, lineY, fontSize) });
+            cursorX += advances[idx] + ls;
+          });
         });
       }
 
@@ -1076,9 +1101,11 @@ window.VS.modules.typography = {
     const inpSz = document.getElementById('inpFontSize');
     const selWt = document.getElementById('selFontWeight');
     const inpLs = document.getElementById('inpLetterSpacing');
+    const inpLh = document.getElementById('inpLineHeight');
     if (inpSz) inpSz.value = firstShape.fontSize || 32;
     if (selWt) selWt.value = firstShape.fontWeight || '400';
     if (inpLs) inpLs.value = firstShape.letterSpacing || 0;
+    if (inpLh) inpLh.value = firstShape.lineHeight || 1.25;
 
     const wm = firstShape.writingMode || 'horizontal-tb';
     document.querySelectorAll('[data-writingmode]').forEach(btn => {
@@ -1132,7 +1159,10 @@ window.VS.modules.typography = {
     }
 
     document.getElementById('inpTextContent')?.addEventListener('input', (e) => {
-      updateSelectedText(obj => { obj.text = e.target.value; obj.name = `文字: ${e.target.value.slice(0, 10)}`; });
+      updateSelectedText(obj => {
+        obj.text = e.target.value;
+        obj.name = `文字: ${e.target.value.replace(/\r?\n/g, ' ').slice(0, 12)}`;
+      });
     });
 
     document.getElementById('inpFontSize')?.addEventListener('change', (e) => {
@@ -1149,6 +1179,12 @@ window.VS.modules.typography = {
     document.getElementById('inpLetterSpacing')?.addEventListener('change', (e) => {
       const ls = parseFloat(e.target.value) || 0;
       updateSelectedText(obj => { obj.letterSpacing = ls; });
+      this.vs.pushHistory();
+    });
+
+    document.getElementById('inpLineHeight')?.addEventListener('change', (e) => {
+      const lh = Math.max(0.5, parseFloat(e.target.value) || 1.25);
+      updateSelectedText(obj => { obj.lineHeight = lh; });
       this.vs.pushHistory();
     });
 

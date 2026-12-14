@@ -747,7 +747,6 @@ window.VS.modules.tools = {
     const svg = this.vs.dom.svg;
     const s = this.vs.state;
 
-    // 在 window 層級攔截畫布容器的 dblclick，依座標包圍盒判定，不受 DOM 重繪銷毀影響
     window.addEventListener('dblclick', (e) => {
       if (!svg || !svg.contains(e.target)) return;
       const pt = this.vs.screenToCanvas(e.clientX, e.clientY);

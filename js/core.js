@@ -240,6 +240,19 @@ window.VS = {
       return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
     }
     if (s.type === 'text') {
+      // 優先讀取畫布上已渲染 SVG <text> 的真實幾何邊界，消除不同字體 baseline 與寬度誤差
+      if (this.dom && this.dom.artworkLayer) {
+        const renderedEl = this.dom.artworkLayer.querySelector(`text[data-id="${s.id}"]`);
+        if (renderedEl && typeof renderedEl.getBBox === 'function') {
+          try {
+            const rb = renderedEl.getBBox();
+            if (rb && rb.width > 0 && rb.height > 0) {
+              return { x: rb.x, y: rb.y, width: rb.width, height: rb.height };
+            }
+          } catch (_) {}
+        }
+      }
+
       const fs = s.fontSize || 32;
       const ls = s.letterSpacing || 0;
       const lh = s.lineHeight || 1.25;
@@ -251,7 +264,6 @@ window.VS = {
         const rowStepY = fs * 1.12 + ls;
         const maxChars = Math.max(1, ...lines.map(l => Array.from(l).length));
         const totalW = Math.max(fs * 1.2, lines.length * colStepX);
-        // 最後一個字元只需佔 1 倍字高，不再多加額外尾巴高度，確保藍框緊貼字底
         const totalH = Math.max(fs * 1.15, (maxChars - 1) * rowStepY + fs * 1.05);
         return {
           x: (s.x || 0) - (lines.length - 1) * colStepX - fs * 0.6,

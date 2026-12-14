@@ -726,17 +726,28 @@ window.VS.modules.tools = {
     }
   },
 
-  // ===== 滑鼠與畫布事件綁定 =====
   bindCanvasEvents() {
     const svg = this.vs.dom.svg;
     const s = this.vs.state;
 
-    // 雙擊畫布物件：若是文字方塊則原地直接編輯；若是群組/遮罩則進入隔離編輯模式
+    // 雙擊畫布物件或藍框範圍：若是文字方塊則進入藍框原地直接編輯
     svg.addEventListener('dblclick', (e) => {
+      const pt = this.vs.screenToCanvas(e.clientX, e.clientY);
       const hitId = this.findTopShapeAt(e.target);
-      if (hitId) {
-        const shape = s.shapes.find(item => item.id === hitId);
-        if (!shape) return;
+      let shape = hitId ? s.shapes.find(item => item.id === hitId) : null;
+
+      // 若沒精準點中筆畫，檢查游標是否落在已選取文字的藍色選取框內部
+      if (!shape && s.selectedIds.length === 1) {
+        const selObj = s.shapes.find(item => item.id === s.selectedIds[0]);
+        if (selObj && selObj.type === 'text') {
+          const b = this.vs.getShapeBBox(selObj);
+          if (pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height) {
+            shape = selObj;
+          }
+        }
+      }
+
+      if (shape) {
         if (shape.type === 'text' && !shape.groupId && !shape.clipGroupId) {
           if (this.vs.modules.typography) {
             this.vs.modules.typography.startInlineTextEdit(shape);
@@ -771,7 +782,6 @@ window.VS.modules.tools = {
         return;
       }
 
-      // ===== 增加錨點工具 (+) =====
       if (activeTool === 'pen-add') {
         const hit = this.nearestAddHit || this.findNearestPointOnEditablePaths(pt);
         if (hit && this.insertAnchorAtHit(hit)) {
@@ -796,7 +806,6 @@ window.VS.modules.tools = {
         return;
       }
 
-      // ===== 刪除錨點工具 (-) =====
       if (activeTool === 'pen-del') {
         if (e.target.dataset.anchorShape) {
           const shapeId = e.target.dataset.anchorShape;
@@ -836,7 +845,6 @@ window.VS.modules.tools = {
         return;
       }
 
-      // ===== 錨點轉換工具 (Shift + C) =====
       if (activeTool === 'anchor-convert') {
         if (e.target.dataset.knobShape) {
           this.dragSession = {
@@ -885,7 +893,6 @@ window.VS.modules.tools = {
         return;
       }
 
-      // ===== 工作區域工具 (Shift + O) =====
       if (activeTool === 'artboard') {
         const ab = this.vs.getActiveArtboard();
 
@@ -983,7 +990,6 @@ window.VS.modules.tools = {
         return;
       }
 
-      // ===== 直接選取工具 (A) =====
       if (activeTool === 'direct') {
         if (e.target.dataset.cornerShape) {
           const shapeId = e.target.dataset.cornerShape;
@@ -1056,7 +1062,6 @@ window.VS.modules.tools = {
         return;
       }
 
-      // ===== 選取工具 (V) =====
       if (activeTool === 'select') {
         if (e.target.dataset.handle) {
           this.dragSession = {

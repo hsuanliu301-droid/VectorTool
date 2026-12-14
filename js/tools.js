@@ -2,7 +2,7 @@
 window.VS.modules.tools = {
   dragSession: null,
   hoverPt: null,
-  nearestAddHit: null, // { shapeId, subIdx, segIdx, t, x, y } 供增加錨點工具即時預覽
+  nearestAddHit: null,
 
   init(vs) {
     this.vs = vs;
@@ -18,7 +18,6 @@ window.VS.modules.tools = {
     s.tool = toolName;
     this.nearestAddHit = null;
 
-    // 切換到節點類工具時，若已選取基本幾何圖形，自動轉為可編輯貝茲路徑以便直接增刪原始錨點
     if (['direct', 'pen-add', 'pen-del', 'anchor-convert'].includes(toolName) && s.selectedIds.length > 0) {
       s.selectedIds.forEach(id => {
         const shape = s.shapes.find(item => item.id === id);
@@ -63,7 +62,6 @@ window.VS.modules.tools = {
     this.vs.renderAll();
   },
 
-  // 將基本幾何轉為可編輯貝茲路徑
   convertShapeToPath(s) {
     if (s.type === 'path') return s;
     const pts = [];
@@ -104,7 +102,6 @@ window.VS.modules.tools = {
     return [];
   },
 
-  // ===== 尋找游標附近既有的錨點（提高刪除錨點 - 與轉換錨點 Shift+C 的點擊命中率） =====
   findNearestAnchorAt(pt) {
     const s = this.vs.state;
     const maxDist = 11 / s.zoom;
@@ -131,7 +128,6 @@ window.VS.modules.tools = {
     return best;
   },
 
-  // ===== 三次貝茲曲線求值與 De Casteljau 無損拆分演算法 (供增加錨點 + 使用) =====
   evalCubicBezier(p0, p1, p2, p3, t) {
     const mt = 1 - t;
     return {
@@ -301,7 +297,6 @@ window.VS.modules.tools = {
     points.splice(idx, 1, pStart, pEnd);
   },
 
-  // ===== 渲染互動覆蓋層 =====
   renderOverlays() {
     const layer = this.vs.dom.overlayLayer;
     layer.innerHTML = '';
@@ -309,7 +304,6 @@ window.VS.modules.tools = {
     const invZ = 1 / s.zoom;
     const activeTool = s.ctrlTempSelect ? 'select' : s.tool;
 
-    // 0. 工作區域編輯模式 (Shift + O)
     if (activeTool === 'artboard') {
       const ab = this.vs.getActiveArtboard();
       const box = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -343,7 +337,6 @@ window.VS.modules.tools = {
       return;
     }
 
-    // 1. 鋼筆路徑與即時預覽線
     if (activeTool === 'pen' && s.penPath && s.penPath.points.length > 0) {
       const pts = s.penPath.points;
       const preview = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -378,7 +371,6 @@ window.VS.modules.tools = {
       });
     }
 
-    // 2. 選取工具 (V) 邊界框與 8 個縮放控制點
     if (activeTool === 'select' && s.selectedIds.length > 0) {
       const bbox = this.vs.getSelectionBBox();
       if (bbox) {
@@ -421,7 +413,6 @@ window.VS.modules.tools = {
       }
     }
 
-    // 3. 直接選取工具 (A) / 增加錨點 (+) / 刪除錨點 (-) / 錨點轉換 (Shift+C)
     const isNodeEditingTool = ['direct', 'pen-add', 'pen-del', 'anchor-convert'].includes(activeTool);
     if (isNodeEditingTool && s.selectedIds.length > 0) {
       s.selectedIds.forEach(id => {
@@ -491,7 +482,6 @@ window.VS.modules.tools = {
       });
     }
 
-    // 增加錨點工具 (+) 即時落點預覽圓圈
     if (activeTool === 'pen-add' && this.nearestAddHit) {
       const h = this.nearestAddHit;
       const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
@@ -504,7 +494,6 @@ window.VS.modules.tools = {
       layer.appendChild(dot);
     }
 
-    // 4. 漸層工具 (G) 控制線
     if (activeTool === 'gradient' && this.vs.modules.gradient) {
       this.vs.modules.gradient.renderGradientOverlay(layer, invZ);
     }
@@ -742,12 +731,24 @@ window.VS.modules.tools = {
     const svg = this.vs.dom.svg;
     const s = this.vs.state;
 
+    // 雙擊畫布物件：若是文字方塊則原地直接編輯；若是群組/遮罩則進入隔離編輯模式
     svg.addEventListener('dblclick', (e) => {
       const hitId = this.findTopShapeAt(e.target);
       if (hitId) {
         const shape = s.shapes.find(item => item.id === hitId);
-        if (shape && (shape.groupId || shape.clipGroupId)) {
+        if (!shape) return;
+        if (shape.type === 'text' && !shape.groupId && !shape.clipGroupId) {
+          if (this.vs.modules.typography) {
+            this.vs.modules.typography.startInlineTextEdit(shape);
+          }
+          return;
+        }
+        if ((shape.groupId || shape.clipGroupId) && !s.isolatedGroupId) {
           this.vs.enterIsolation(shape.groupId || shape.clipGroupId);
+          return;
+        }
+        if (shape.type === 'text' && this.vs.modules.typography) {
+          this.vs.modules.typography.startInlineTextEdit(shape);
         }
       } else if (s.isolatedGroupId) {
         this.vs.exitIsolation();
@@ -797,7 +798,6 @@ window.VS.modules.tools = {
 
       // ===== 刪除錨點工具 (-) =====
       if (activeTool === 'pen-del') {
-        // 1. 優先檢查是否直接點中方形錨點 DOM
         if (e.target.dataset.anchorShape) {
           const shapeId = e.target.dataset.anchorShape;
           const subIdx = parseInt(e.target.dataset.anchorSub || '0', 10);
@@ -808,7 +808,6 @@ window.VS.modules.tools = {
           }
           return;
         }
-        // 2. 使用座標距離容錯偵測附近既有的原始錨點（解決微偏 1~2px 點不到的問題）
         const nearAnchor = this.findNearestAnchorAt(pt);
         if (nearAnchor) {
           if (this.deleteAnchorAt(nearAnchor.shapeId, nearAnchor.subIdx, nearAnchor.ptIdx)) {
@@ -817,7 +816,6 @@ window.VS.modules.tools = {
           }
           return;
         }
-        // 3. 若點擊未選取的物件，自動轉為路徑並顯示所有原始錨點
         const hitId = this.findTopShapeAt(e.target);
         if (hitId) {
           const shape = s.shapes.find(item => item.id === hitId);
@@ -828,7 +826,6 @@ window.VS.modules.tools = {
             } else {
               s.selectedIds = [shape.id];
             }
-            // 轉完路徑後立刻再偵測一次游標是否正好點在某個原始角點上
             const afterConvertHit = this.findNearestAnchorAt(pt);
             if (afterConvertHit && this.deleteAnchorAt(afterConvertHit.shapeId, afterConvertHit.subIdx, afterConvertHit.ptIdx)) {
               this.vs.pushHistory();

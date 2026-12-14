@@ -1,8 +1,8 @@
 // ===== 專業文字排版、畫布藍框原地編輯、路徑文字、建立外框與多源字體庫模組 (typography.js) =====
 window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
-  customFontBuffers: {}, // { fontName: ArrayBuffer } 供 opentype.js 轉外框使用
-  localFontObjects: {},  // { fontKey: FontData } 暫存本機字體控制代碼以按需載入 Blob
+  customFontBuffers: {},
+  localFontObjects: {},
   previewOriginalFont: null,
   lastPreviewValue: null,
   activeInlineEditor: null,
@@ -166,7 +166,7 @@ window.VS.modules.typography = {
     this.restoreSavedCustomFonts().catch(err => console.warn('還原字體庫略過:', err));
   },
 
-  // ===== 精準貼合藍色選取框的原地文字編輯器（支援 Enter 換行、Ctrl+Enter 或點擊外部完成） =====
+  // ===== 藍框內直接編輯文字（支援 Enter 換行、Ctrl+Enter 或點擊藍框外部完成） =====
   startInlineTextEdit(textObj) {
     if (!textObj || textObj.type !== 'text' || textObj.locked) return;
     this.closeInlineTextEdit(true);
@@ -176,6 +176,7 @@ window.VS.modules.typography = {
     const svg = this.vs.dom.svg;
     if (!viewport || !svg) return;
 
+    viewport.style.position = 'relative';
     s.selectedIds = [textObj.id];
     this.vs.renderAll();
 
@@ -193,8 +194,8 @@ window.VS.modules.typography = {
       const bbox = this.vs.getShapeBBox(textObj);
       const leftPx = offsetX + s.panX + bbox.x * s.zoom;
       const topPx = offsetY + s.panY + bbox.y * s.zoom;
-      const widthPx = Math.max(120, bbox.width * s.zoom + 32);
-      const heightPx = Math.max(32, bbox.height * s.zoom + 12);
+      const widthPx = Math.max(140, bbox.width * s.zoom + 36);
+      const heightPx = Math.max(36, bbox.height * s.zoom + 14);
       const scaledFs = Math.max(12, Math.round((textObj.fontSize || 32) * s.zoom));
 
       textarea.style.left = `${leftPx}px`;
@@ -212,7 +213,7 @@ window.VS.modules.typography = {
       font-weight: ${textObj.fontWeight || '400'};
       text-align: ${textObj.textAnchor === 'middle' ? 'center' : (textObj.textAnchor === 'end' ? 'right' : 'left')};
       color: ${textObj.fill && textObj.fill !== 'none' ? textObj.fill : '#111111'};
-      background: rgba(255, 255, 255, 0.94);
+      background: rgba(255, 255, 255, 0.96);
       border: 2px solid #2680eb;
       border-radius: 2px;
       padding: 2px 4px;
@@ -220,8 +221,8 @@ window.VS.modules.typography = {
       outline: none;
       resize: both;
       overflow: hidden;
-      z-index: 600;
-      box-shadow: 0 2px 12px rgba(38, 128, 235, 0.35);
+      z-index: 9999;
+      box-shadow: 0 2px 14px rgba(38, 128, 235, 0.45);
       user-select: text;
       -webkit-user-select: text;
       white-space: pre;
@@ -229,8 +230,13 @@ window.VS.modules.typography = {
 
     updateEditorGeometry();
     viewport.appendChild(textarea);
-    textarea.focus();
-    textarea.select();
+
+    let isReadyToBlur = false;
+    setTimeout(() => {
+      textarea.focus();
+      textarea.select();
+      isReadyToBlur = true;
+    }, 30);
 
     const commit = (saveChanges) => {
       if (!this.activeInlineEditor) return;
@@ -262,20 +268,21 @@ window.VS.modules.typography = {
     });
 
     textarea.addEventListener('keydown', (e) => {
-      // 阻止事件冒泡至 shortcuts.js，避免打字時誤觸 V / A / P / Backspace 等畫布快捷鍵
       e.stopPropagation();
       if (e.key === 'Escape') {
         e.preventDefault();
         commit(false);
       } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-        // Enter 鍵保留為正常換行；Ctrl/Cmd + Enter 完成編輯
         e.preventDefault();
         commit(true);
       }
     });
 
     textarea.addEventListener('mousedown', (e) => e.stopPropagation());
-    textarea.addEventListener('blur', () => commit(true));
+    textarea.addEventListener('dblclick', (e) => e.stopPropagation());
+    textarea.addEventListener('blur', () => {
+      if (isReadyToBlur) commit(true);
+    });
 
     this.activeInlineEditor = { commit };
   },
@@ -756,7 +763,6 @@ window.VS.modules.typography = {
            (inner.y + inner.height) < (outer.y + outer.height - 0.5);
   },
 
-  // 文字建立外框 (Ctrl + Shift + O) — 完整支援多行換行（橫排與直排）
   async convertTextToOutlines() {
     this.closeInlineTextEdit(true);
     const s = this.vs.state;

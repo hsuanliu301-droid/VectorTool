@@ -1,4 +1,4 @@
-// ===== 專業文字排版、畫布原地編輯（直排逐欄獨立區塊防摺疊、getScreenCTM 矩陣對齊、Alt+Enter 換欄/換行、Enter 退出）模組 (typography.js) =====
+// ===== 專業文字排版、畫布原地編輯（直排支援句子中間 Alt+Enter 拆分游標後文字到下一欄、getScreenCTM 矩陣對齊、Enter 退出）模組 (typography.js) =====
 window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {},
@@ -189,7 +189,7 @@ window.VS.modules.typography = {
     });
   },
 
-  // ===== 原地文字編輯器：直排採用「逐欄獨立區塊」避免瀏覽器 vertical-rl + white-space:pre 摺疊重疊 =====
+  // ===== 原地文字編輯器：支援直排句子中間按 Alt+Enter 將游標後文字拆到下一欄 =====
   startInlineTextEdit(textObj) {
     if (!textObj || textObj.type !== 'text' || textObj.locked) return;
     if (this.activeInlineEditor && this.activeInlineEditor.textId === textObj.id) return;
@@ -250,46 +250,48 @@ window.VS.modules.typography = {
       return { scaledFs, colStepPx, rowStepPx };
     };
 
-    // 為直排文字建立每欄獨立的垂直區塊，徹底避免瀏覽器原生 vertical-rl 多行摺疊重疊
+    const createVerticalColDiv = (lineStr, scaleVal) => {
+      const { scaledFs, colStepPx, rowStepPx } = getVerticalMetrics(scaleVal);
+      const colDiv = document.createElement('div');
+      colDiv.className = 'vs-v-col';
+      colDiv.style.cssText = `
+        display: inline-block !important;
+        vertical-align: top !important;
+        width: ${colStepPx}px !important;
+        min-height: ${scaledFs}px !important;
+        text-align: center !important;
+        direction: ltr !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      `;
+      const chars = Array.from(lineStr);
+      if (chars.length === 0) {
+        colDiv.appendChild(document.createElement('br'));
+      } else {
+        chars.forEach(ch => {
+          const chDiv = document.createElement('div');
+          chDiv.textContent = ch;
+          chDiv.style.cssText = `
+            display: block !important;
+            height: ${rowStepPx}px !important;
+            line-height: ${scaledFs}px !important;
+            width: ${colStepPx}px !important;
+            text-align: center !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          `;
+          colDiv.appendChild(chDiv);
+        });
+      }
+      return colDiv;
+    };
+
     const populateEditorLines = (rawStr, scaleVal) => {
       editor.innerHTML = '';
       const lines = rawStr.split(/\r?\n/);
       if (isVertical) {
-        const { scaledFs, colStepPx, rowStepPx } = getVerticalMetrics(scaleVal);
         lines.forEach(lineStr => {
-          const colDiv = document.createElement('div');
-          colDiv.className = 'vs-v-col';
-          colDiv.style.cssText = `
-            display: inline-block !important;
-            vertical-align: top !important;
-            width: ${colStepPx}px !important;
-            min-height: ${scaledFs}px !important;
-            text-align: center !important;
-            direction: ltr !important;
-            margin: 0 !important;
-            padding: 0 !important;
-          `;
-          const chars = Array.from(lineStr);
-          if (chars.length === 0) {
-            const br = document.createElement('br');
-            colDiv.appendChild(br);
-          } else {
-            chars.forEach(ch => {
-              const chDiv = document.createElement('div');
-              chDiv.textContent = ch;
-              chDiv.style.cssText = `
-                display: block !important;
-                height: ${rowStepPx}px !important;
-                line-height: ${scaledFs}px !important;
-                width: ${colStepPx}px !important;
-                text-align: center !important;
-                margin: 0 !important;
-                padding: 0 !important;
-              `;
-              colDiv.appendChild(chDiv);
-            });
-          }
-          editor.appendChild(colDiv);
+          editor.appendChild(createVerticalColDiv(lineStr, scaleVal));
         });
       } else {
         editor.textContent = rawStr;
@@ -460,31 +462,63 @@ window.VS.modules.typography = {
         e.preventDefault();
         if (e.altKey) {
           if (isVertical) {
-            const { scaledFs, colStepPx } = getVerticalMetrics(lockedScreenRect.scale);
-            const newCol = document.createElement('div');
-            newCol.className = 'vs-v-col';
-            newCol.style.cssText = `
-              display: inline-block !important;
-              vertical-align: top !important;
-              width: ${colStepPx}px !important;
-              min-height: ${scaledFs}px !important;
-              text-align: center !important;
-              direction: ltr !important;
-              margin: 0 !important;
-              padding: 0 !important;
-            `;
-            const br = document.createElement('br');
-            newCol.appendChild(br);
-            editor.appendChild(newCol);
-
-            const range = document.createRange();
-            range.setStart(newCol, 0);
-            range.collapse(true);
             const sel = window.getSelection();
-            sel.removeAllRanges();
-            sel.addRange(range);
+            const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+            let activeCol = null;
+            if (range) {
+              let node = range.startContainer;
+              while (node && node !== editor) {
+                if (node.nodeType === 1 && node.classList && node.classList.contains('vs-v-col')) {
+                  activeCol = node;
+                  break;
+                }
+                node = node.parentNode;
+              }
+            }
+
+            if (activeCol && range) {
+              // 選取「目前游標位置 到 該欄最尾端」的所有文字，將游標後方的內容抽出來放到下一欄
+              if (!range.collapsed) range.deleteContents();
+              const tailRange = document.createRange();
+              tailRange.setStart(range.startContainer, range.startOffset);
+              tailRange.setEnd(activeCol, activeCol.childNodes.length);
+              const extractedFrag = tailRange.extractContents();
+              const trailingStr = (extractedFrag.textContent || '').replace(/\r?\n/g, '');
+
+              // 若原欄被抽空，補上 <br> 維持欄位高度
+              if ((activeCol.textContent || '').trim() === '' && !activeCol.querySelector('br')) {
+                activeCol.innerHTML = '';
+                activeCol.appendChild(document.createElement('br'));
+              }
+
+              const newCol = createVerticalColDiv(trailingStr, lockedScreenRect.scale);
+              activeCol.after(newCol);
+
+              // 將游標定位到新欄的最開頭（游標後方文字的第一個字元前）
+              const nextRange = document.createRange();
+              const firstChild = newCol.firstChild;
+              if (firstChild && firstChild.firstChild && firstChild.firstChild.nodeType === 3) {
+                nextRange.setStart(firstChild.firstChild, 0);
+              } else {
+                nextRange.setStart(newCol, 0);
+              }
+              nextRange.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(nextRange);
+            } else {
+              const newCol = createVerticalColDiv('', lockedScreenRect.scale);
+              editor.appendChild(newCol);
+              const nextRange = document.createRange();
+              nextRange.setStart(newCol, 0);
+              nextRange.collapse(true);
+              if (sel) {
+                sel.removeAllRanges();
+                sel.addRange(nextRange);
+              }
+            }
             editor.dispatchEvent(new Event('input'));
           } else {
+            // 橫排模式：insertText '\n' 原本就會將游標後方的文字拆到下一行
             document.execCommand('insertText', false, '\n');
           }
         } else {

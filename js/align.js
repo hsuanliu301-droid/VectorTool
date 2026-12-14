@@ -26,7 +26,6 @@ window.VS.modules.align = {
     if (this.alignTo === 'selection') {
       return this.vs.getSelectionBBox();
     }
-    // 預設 'artboard'：一律對齊目前作用中的工作區域
     return this.getTargetArtboardBounds();
   },
 
@@ -62,7 +61,7 @@ window.VS.modules.align = {
   distributeObjects(mode) {
     const s = this.vs.state;
     if (s.selectedIds.length < 2) {
-      alert('均分物件需先選取至少 2 個物件（間距均分）或 3 個物件（位置均分）！');
+      alert('等距排開或均分物件需先選取至少 2 個物件（兩端自動等距需至少 3 個物件）！');
       return;
     }
 
@@ -73,26 +72,116 @@ window.VS.modules.align = {
 
     if (items.length < 2) return;
     const customSpace = parseFloat(document.getElementById('inpDistSpace')?.value) || 0;
+    const hasKeyObject = this.alignTo === 'key' && s.keyObjectId && items.some(it => it.obj.id === s.keyObjectId);
 
-    if (mode === 'spaceH') {
+    // 1. 以兩端物件為基準，將中間所有物件水平等距排開（淨間距完全一致）
+    if (mode === 'equalGapH') {
+      if (items.length < 3) {
+        alert('「兩端自動等距」需選取至少 3 個物件（會固定最左與最右兩端物件，均分中間間距）！');
+        return;
+      }
       items.sort((a, b) => a.bbox.x - b.bbox.x);
-      let cursorX = items[0].bbox.x;
-      items.forEach((it, idx) => {
-        if (idx > 0 && this.vs.modules.tools) {
+      const first = items[0];
+      const last = items[items.length - 1];
+      const totalSpan = (last.bbox.x + last.bbox.width) - first.bbox.x;
+      const totalObjWidth = items.reduce((sum, it) => sum + it.bbox.width, 0);
+      const gap = (totalSpan - totalObjWidth) / (items.length - 1);
+
+      let cursorX = first.bbox.x + first.bbox.width + gap;
+      for (let i = 1; i < items.length - 1; i++) {
+        const it = items[i];
+        if (this.vs.modules.tools) {
           this.vs.modules.tools.translateShape(it.obj, cursorX - it.bbox.x, 0);
         }
-        cursorX += it.bbox.width + customSpace;
-      });
-    } else if (mode === 'spaceV') {
+        cursorX += it.bbox.width + gap;
+      }
+    }
+    // 2. 以兩端物件為基準，將中間所有物件垂直等距排開（淨間距完全一致）
+    else if (mode === 'equalGapV') {
+      if (items.length < 3) {
+        alert('「兩端自動等距」需選取至少 3 個物件（會固定最上與最下兩端物件，均分中間間距）！');
+        return;
+      }
       items.sort((a, b) => a.bbox.y - b.bbox.y);
-      let cursorY = items[0].bbox.y;
-      items.forEach((it, idx) => {
-        if (idx > 0 && this.vs.modules.tools) {
+      const first = items[0];
+      const last = items[items.length - 1];
+      const totalSpan = (last.bbox.y + last.bbox.height) - first.bbox.y;
+      const totalObjHeight = items.reduce((sum, it) => sum + it.bbox.height, 0);
+      const gap = (totalSpan - totalObjHeight) / (items.length - 1);
+
+      let cursorY = first.bbox.y + first.bbox.height + gap;
+      for (let i = 1; i < items.length - 1; i++) {
+        const it = items[i];
+        if (this.vs.modules.tools) {
           this.vs.modules.tools.translateShape(it.obj, 0, cursorY - it.bbox.y);
         }
-        cursorY += it.bbox.height + customSpace;
-      });
-    } else if (items.length >= 3) {
+        cursorY += it.bbox.height + gap;
+      }
+    }
+    // 3. 以指定間距數值水平排開（若指定關鍵物件則以關鍵物件位置不動向兩側排開，否則以最左側物件為基準）
+    else if (mode === 'spaceH') {
+      items.sort((a, b) => a.bbox.x - b.bbox.x);
+      if (hasKeyObject) {
+        const keyIdx = items.findIndex(it => it.obj.id === s.keyObjectId);
+        // 向右側依序排開
+        let rightCursor = items[keyIdx].bbox.x + items[keyIdx].bbox.width + customSpace;
+        for (let i = keyIdx + 1; i < items.length; i++) {
+          if (this.vs.modules.tools) {
+            this.vs.modules.tools.translateShape(items[i].obj, rightCursor - items[i].bbox.x, 0);
+          }
+          rightCursor += items[i].bbox.width + customSpace;
+        }
+        // 向左側依序排開
+        let leftCursor = items[keyIdx].bbox.x - customSpace;
+        for (let i = keyIdx - 1; i >= 0; i--) {
+          const targetX = leftCursor - items[i].bbox.width;
+          if (this.vs.modules.tools) {
+            this.vs.modules.tools.translateShape(items[i].obj, targetX - items[i].bbox.x, 0);
+          }
+          leftCursor = targetX - customSpace;
+        }
+      } else {
+        let cursorX = items[0].bbox.x;
+        items.forEach((it, idx) => {
+          if (idx > 0 && this.vs.modules.tools) {
+            this.vs.modules.tools.translateShape(it.obj, cursorX - it.bbox.x, 0);
+          }
+          cursorX += it.bbox.width + customSpace;
+        });
+      }
+    }
+    // 4. 以指定間距數值垂直排開（若指定關鍵物件則以關鍵物件位置不動向上下排開，否則以最上方物件為基準）
+    else if (mode === 'spaceV') {
+      items.sort((a, b) => a.bbox.y - b.bbox.y);
+      if (hasKeyObject) {
+        const keyIdx = items.findIndex(it => it.obj.id === s.keyObjectId);
+        let bottomCursor = items[keyIdx].bbox.y + items[keyIdx].bbox.height + customSpace;
+        for (let i = keyIdx + 1; i < items.length; i++) {
+          if (this.vs.modules.tools) {
+            this.vs.modules.tools.translateShape(items[i].obj, 0, bottomCursor - items[i].bbox.y);
+          }
+          bottomCursor += items[i].bbox.height + customSpace;
+        }
+        let topCursor = items[keyIdx].bbox.y - customSpace;
+        for (let i = keyIdx - 1; i >= 0; i--) {
+          const targetY = topCursor - items[i].bbox.height;
+          if (this.vs.modules.tools) {
+            this.vs.modules.tools.translateShape(items[i].obj, 0, targetY - items[i].bbox.y);
+          }
+          topCursor = targetY - customSpace;
+        }
+      } else {
+        let cursorY = items[0].bbox.y;
+        items.forEach((it, idx) => {
+          if (idx > 0 && this.vs.modules.tools) {
+            this.vs.modules.tools.translateShape(it.obj, 0, cursorY - it.bbox.y);
+          }
+          cursorY += it.bbox.height + customSpace;
+        });
+      }
+    }
+    // 5. 傳統 6 種位置基準均分
+    else if (items.length >= 3) {
       if (['left', 'centerH', 'right'].includes(mode)) {
         const getVal = (b) => mode === 'left' ? b.x : (mode === 'right' ? b.x + b.width : b.x + b.width / 2);
         items.sort((a, b) => getVal(a.bbox) - getVal(b.bbox));

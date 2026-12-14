@@ -170,8 +170,7 @@ window.VS.modules.typography = {
     document.querySelectorAll('.vs-inline-text-editor').forEach(el => el.remove());
   },
 
-  // ===== 比照 Illustrator 的原地文字編輯器（直排字距/欄距與 SVG 數學對齊、Alt+Enter 換欄/換行、Enter 退出） =====
-  startInlineTextEdit(textObj) {
+startInlineTextEdit(textObj) {
     if (!textObj || textObj.type !== 'text' || textObj.locked) return;
     if (this.activeInlineEditor && this.activeInlineEditor.textId === textObj.id) return;
 
@@ -185,10 +184,208 @@ window.VS.modules.typography = {
 
     viewport.style.position = 'relative';
     s.selectedIds = [textObj.id];
-
-    // 先設定 activeInlineEditor 標記，確保 renderAll() 時底層 SVG 文字保持隱藏、不重影
-    this.activeInlineEditor = { textId: textObj.id, commit: () => {} };
     this.vs.renderAll();
+
+    // 直接讀取底層 SVG 文字在畫面上的真實像素座標，確保編輯框與文字 100% 重疊不分離
+    const svgTextEl = this.vs.dom.artworkLayer.querySelector(`[data-id="${textObj.id}"]`);
+    const vpRect = viewport.getBoundingClientRect();
+    let realLeft = null, realTop = null, realWidth = null, realHeight = null;
+    if (svgTextEl) {
+      const tRect = svgTextEl.getBoundingClientRect();
+      if (tRect.width > 0 && tRect.height > 0) {
+        realLeft = tRect.left - vpRect.left;
+        realTop = tRect.top - vpRect.top;
+        realWidth = tRect.width;
+        realHeight = tRect.height;
+      }
+    }
+
+    // 取得真實座標後，再設定 activeInlineEditor 並隱藏底層 SVG 文字避免重影
+    this.activeInlineEditor = { textId: textObj.id, commit: () => {} };
+    if (svgTextEl) svgTextEl.style.visibility = 'hidden';
+
+    const svgRect = svg.getBoundingClientRect();
+    const offsetX = svgRect.left - vpRect.left;
+    const offsetY = svgRect.top - vpRect.top;
+
+    const origText = (textObj.text !== undefined && textObj.text !== null) ? String(textObj.text) : '';
+    const isVertical = textObj.writingMode === 'vertical-rl';
+
+    const editor = document.createElement('div');
+    editor.className = 'vs-inline-text-editor';
+    editor.setAttribute('contenteditable', 'true');
+    editor.setAttribute('spellcheck', 'false');
+    editor.innerText = origText;
+
+    const updateEditorGeometry = (useInitialRealRect = false) => {
+      const bbox = this.vs.getShapeBBox(textObj);
+      const fs = textObj.fontSize || 32;
+      const ls = textObj.letterSpacing || 0;
+      const lh = Math.max(1.0, textObj.lineHeight || 1.25);
+      const scaledFs = Math.max(12, fs * s.zoom);
+
+      const leftPx = (useInitialRealRect && realLeft !== null)
+        ? realLeft
+        : (offsetX + s.panX + bbox.x * s.zoom);
+      const topPx = (useInitialRealRect && realTop !== null)
+        ? realTop
+        : (offsetY + s.panY + bbox.y * s.zoom);
+
+      if (isVertical) {
+        const compensatedVerticalSpacing = Math.max(0, (0.12 * fs + ls) * s.zoom);
+        const colW = ((useInitialRealRect && realWidth !== null) ? Math.round(realWidth) : Math.round(bbox.width * s.zoom)) + 8;
+        const colH = Math.max(scaledFs * 2, ((useInitialRealRect && realHeight !== null) ? Math.round(realHeight) : Math.round(bbox.height * s.zoom)) + 8);
+        const rightEdgePx = leftPx + colW;
+
+        editor.style.left = `${rightEdgePx - colW}px`;
+        editor.style.top = `${topPx - 2}px`;
+        editor.style.width = `${colW}px`;
+        editor.style.minWidth = `${colW}px`;
+        editor.style.height = `${colH}px`;
+        editor.style.minHeight = `${colH}px`;
+        editor.style.letterSpacing = `${compensatedVerticalSpacing}px`;
+      } else {
+        const boxW = Math.max(scaledFs * 1.5, ((useInitialRealRect && realWidth !== null) ? Math.round(realWidth) : Math.round(bbox.width * s.zoom)) + 12);
+        const boxH = Math.max(scaledFs * 1.25, ((useInitialRealRect && realHeight !== null) ? Math.round(realHeight) : Math.round(bbox.height * s.zoom)) + 6);
+
+        editor.style.left = `${leftPx - 2}px`;
+        editor.style.top = `${topPx - 2}px`;
+        editor.style.width = `${boxW}px`;
+        editor.style.minWidth = `${boxW}px`;
+        editor.style.height = `${boxH}px`;
+        editor.style.minHeight = `${boxH}px`;
+        editor.style.letterSpacing = `${ls * s.zoom}px`;
+      }
+
+      editor.style.fontSize = `${scaledFs}px`;
+      editor.style.lineHeight = `${lh}`;
+    };
+
+    editor.style.cssText = `
+      position: absolute;
+      box-sizing: border-box;
+      display: block;
+      font-family: ${textObj.fontFamily || "'Noto Sans TC', sans-serif"};
+      font-weight: ${textObj.fontWeight || '400'};
+      writing-mode: ${isVertical ? 'vertical-rl' : 'horizontal-tb'};
+      -webkit-writing-mode: ${isVertical ? 'vertical-rl' : 'horizontal-tb'};
+      text-orientation: upright;
+      -webkit-text-orientation: upright;
+      text-align: ${isVertical ? 'start' : (textObj.textAnchor === 'middle' ? 'center' : (textObj.textAnchor === 'end' ? 'right' : 'left'))};
+      color: ${textObj.fill && textObj.fill !== 'none' ? textObj.fill : '#111111'};
+      caret-color: #2680eb;
+      background: transparent;
+      border: 1.5px dashed #2680eb;
+      border-radius: 2px;
+      padding: 2px 3px;
+      margin: 0;
+      outline: none;
+      z-index: 9999;
+      cursor: text;
+      user-select: text !important;
+      -webkit-user-select: text !important;
+      white-space: pre;
+      overflow: visible;
+    `;
+
+    updateEditorGeometry(true);
+    viewport.appendChild(editor);
+
+    editor.focus();
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (_) {}
+
+    const readPlainText = () => {
+      return editor.innerText.replace(/\r\n/g, '\n').replace(/\n$/, '');
+    };
+
+    let isFinishing = false;
+    const commit = (saveChanges) => {
+      if (isFinishing || !this.activeInlineEditor) return;
+      isFinishing = true;
+      this.activeInlineEditor = null;
+      document.removeEventListener('mousedown', onOutsideMouseDown, true);
+
+      if (saveChanges) {
+        const currentVal = readPlainText();
+        const finalVal = currentVal === '' ? origText : currentVal;
+        textObj.text = finalVal;
+        textObj.name = `文字: ${finalVal.replace(/\r?\n/g, ' ').slice(0, 12)}`;
+        const inpContent = document.getElementById('inpTextContent');
+        if (inpContent) inpContent.value = finalVal;
+        if (finalVal !== origText) {
+          this.vs.pushHistory();
+        }
+      } else {
+        textObj.text = origText;
+      }
+
+      editor.remove();
+      this.cleanupStaleInlineEditors();
+      this.vs.renderAll();
+    };
+
+    const onOutsideMouseDown = (e) => {
+      if (e.target === editor || editor.contains(e.target)) return;
+      commit(true);
+    };
+    const outsideTimer = setTimeout(() => {
+      if (this.activeInlineEditor && this.activeInlineEditor.textId === textObj.id) {
+        document.addEventListener('mousedown', onOutsideMouseDown, true);
+      }
+    }, 60);
+
+    editor.addEventListener('input', () => {
+      const val = readPlainText();
+      textObj.text = val;
+      textObj.name = `文字: ${val.replace(/\r?\n/g, ' ').slice(0, 12)}`;
+      const inpContent = document.getElementById('inpTextContent');
+      if (inpContent) inpContent.value = val;
+      if (this.vs.modules.tools) this.vs.modules.tools.renderOverlays();
+      updateEditorGeometry(false);
+    });
+
+    editor.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const plain = (e.clipboardData || window.clipboardData).getData('text/plain');
+      document.execCommand('insertText', false, plain);
+    });
+
+    editor.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.isComposing || e.keyCode === 229) return;
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        clearTimeout(outsideTimer);
+        commit(false);
+        return;
+      }
+
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (e.altKey) {
+          document.execCommand('insertText', false, '\n');
+        } else {
+          clearTimeout(outsideTimer);
+          commit(true);
+        }
+      }
+    });
+
+    editor.addEventListener('mousedown', (e) => e.stopPropagation());
+    editor.addEventListener('mousemove', (e) => e.stopPropagation());
+    editor.addEventListener('mouseup', (e) => e.stopPropagation());
+    editor.addEventListener('dblclick', (e) => e.stopPropagation());
+
+    this.activeInlineEditor = { textId: textObj.id, commit };
+  },
 
     const vpRect = viewport.getBoundingClientRect();
     const svgRect = svg.getBoundingClientRect();

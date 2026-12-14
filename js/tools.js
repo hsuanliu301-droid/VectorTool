@@ -3,6 +3,7 @@ window.VS.modules.tools = {
   dragSession: null,
   hoverPt: null,
   nearestAddHit: null,
+  lastTextClickInfo: { id: null, time: 0 },
 
   init(vs) {
     this.vs = vs;
@@ -728,40 +729,44 @@ window.VS.modules.tools = {
     }
   },
 
+  // 輔助判斷：從滑鼠目標或畫布座標找出點擊到的文字物件
+  findTextShapeAt(targetEl, pt) {
+    const s = this.vs.state;
+    const hitId = this.findTopShapeAt(targetEl);
+    if (hitId) {
+      const obj = s.shapes.find(item => item.id === hitId);
+      if (obj && obj.type === 'text' && !obj.locked) return obj;
+    }
+    return [...s.shapes].reverse().find(item => {
+      if (item.type !== 'text' || !item.visible || item.locked) return false;
+      const b = this.vs.getShapeBBox(item);
+      return pt.x >= b.x - 6 && pt.x <= b.x + b.width + 6 && pt.y >= b.y - 6 && pt.y <= b.y + b.height + 6;
+    }) || null;
+  },
+
   bindCanvasEvents() {
     const svg = this.vs.dom.svg;
     const s = this.vs.state;
 
-    // 雙擊畫布物件或藍框範圍：若是文字方塊則進入藍框原地直接編輯
+    // 原生雙擊備援監聽
     svg.addEventListener('dblclick', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
       const pt = this.vs.screenToCanvas(e.clientX, e.clientY);
-      const hitId = this.findTopShapeAt(e.target);
-      let shape = hitId ? s.shapes.find(item => item.id === hitId) : null;
-
-      // 若沒直接點中文字筆畫，檢查游標是否落在任一文字的藍色邊界框範圍內
-      if (!shape) {
-        const hitTextByBox = [...s.shapes].reverse().find(item => {
-          if (item.type !== 'text' || !item.visible || item.locked) return false;
-          const b = this.vs.getShapeBBox(item);
-          return pt.x >= b.x - 6 && pt.x <= b.x + b.width + 6 && pt.y >= b.y - 6 && pt.y <= b.y + b.height + 6;
-        });
-        if (hitTextByBox) shape = hitTextByBox;
+      const textObj = this.findTextShapeAt(e.target, pt);
+      if (textObj && !textObj.groupId && !textObj.clipGroupId) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (this.vs.modules.typography) {
+          this.vs.modules.typography.startInlineTextEdit(textObj);
+        }
+        return;
       }
 
-      if (shape) {
-        if (shape.type === 'text' && !shape.groupId && !shape.clipGroupId) {
-          if (this.vs.modules.typography) {
-            this.vs.modules.typography.startInlineTextEdit(shape);
-          }
-          return;
-        }
-        if ((shape.groupId || shape.clipGroupId) && !s.isolatedGroupId) {
+      const hitId = this.findTopShapeAt(e.target);
+      if (hitId) {
+        const shape = s.shapes.find(item => item.id === hitId);
+        if (shape && (shape.groupId || shape.clipGroupId) && !s.isolatedGroupId) {
           this.vs.enterIsolation(shape.groupId || shape.clipGroupId);
-          return;
-        }
-        if (shape.type === 'text' && this.vs.modules.typography) {
+        } else if (shape && shape.type === 'text' && this.vs.modules.typography) {
           this.vs.modules.typography.startInlineTextEdit(shape);
         }
       } else if (s.isolatedGroupId) {
@@ -1076,19 +1081,32 @@ window.VS.modules.tools = {
           return;
         }
         let hitId = this.findTopShapeAt(e.target);
-        // 若點擊文字框內空白處也視為選取該文字
         if (!hitId) {
-          const hitText = [...s.shapes].reverse().find(item => {
-            if (item.type !== 'text' || !item.visible || item.locked) return false;
-            const b = this.vs.getShapeBBox(item);
-            return pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height;
-          });
+          const hitText = this.findTextShapeAt(e.target, pt);
           if (hitText) hitId = hitText.id;
         }
 
         if (hitId) {
           const hitShape = s.shapes.find(item => item.id === hitId);
           if (!hitShape || hitShape.locked) return;
+
+          // 抗 DOM 重繪雙擊偵測：若在 400ms 內連續兩次點中同一個文字物件，直接進入編輯游標模式
+          const now = Date.now();
+          if (hitShape.type === 'text' && !e.shiftKey && !e.altKey) {
+            if (this.lastTextClickInfo.id === hitShape.id && (now - this.lastTextClickInfo.time) < 400) {
+              this.lastTextClickInfo = { id: null, time: 0 };
+              this.dragSession = null;
+              if (!hitShape.groupId && !hitShape.clipGroupId || s.isolatedGroupId) {
+                if (this.vs.modules.typography) {
+                  this.vs.modules.typography.startInlineTextEdit(hitShape);
+                }
+                return;
+              }
+            }
+            this.lastTextClickInfo = { id: hitShape.id, time: now };
+          } else {
+            this.lastTextClickInfo = { id: null, time: 0 };
+          }
 
           const sb = this.vs.getShapeBBox(hitShape);
           const scx = sb.x + sb.width / 2, scy = sb.y + sb.height / 2;
@@ -1137,6 +1155,7 @@ window.VS.modules.tools = {
           };
           this.vs.renderAll();
         } else {
+          this.lastTextClickInfo = { id: null, time: 0 };
           const clickedAb = [...(s.artboards || [])].reverse().find(a =>
             pt.x >= a.x && pt.x <= a.x + a.width && pt.y >= a.y && pt.y <= a.y + a.height
           );
@@ -1188,6 +1207,19 @@ window.VS.modules.tools = {
       }
 
       if (activeTool === 'text' && this.vs.modules.typography) {
+        const hitText = this.findTextShapeAt(e.target, pt);
+        if (hitText) {
+          const now = Date.now();
+          if (this.lastTextClickInfo.id === hitText.id && (now - this.lastTextClickInfo.time) < 400) {
+            this.lastTextClickInfo = { id: null, time: 0 };
+            this.vs.modules.typography.startInlineTextEdit(hitText);
+            return;
+          }
+          this.lastTextClickInfo = { id: hitText.id, time: now };
+          s.selectedIds = [hitText.id];
+          this.vs.renderAll();
+          return;
+        }
         const hitId = this.findTopShapeAt(e.target);
         this.vs.modules.typography.createTextAt(pt, hitId);
         return;
@@ -1349,6 +1381,9 @@ window.VS.modules.tools = {
 
       if (ds.mode === 'move') {
         let dx = pt.x - ds.startPt.x, dy = pt.y - ds.startPt.y;
+        // 避免微手抖 2px 內誤觸移動
+        if (!ds.moved && Math.hypot(dx, dy) < 2.5 / s.zoom) return;
+
         if (e.shiftKey) {
           const angle = Math.atan2(dy, dx);
           const snapped = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);

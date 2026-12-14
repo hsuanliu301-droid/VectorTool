@@ -1,4 +1,4 @@
-// ===== 專業文字排版、畫布原地編輯（直排緊貼直條框、Alt+Enter 換欄/換行、Enter 退出）模組 (typography.js) =====
+// ===== 專業文字排版、畫布原地編輯（直排字距/欄距精準對齊、Alt+Enter 換欄/換行、Enter 退出）模組 (typography.js) =====
 window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {},
@@ -170,7 +170,7 @@ window.VS.modules.typography = {
     document.querySelectorAll('.vs-inline-text-editor').forEach(el => el.remove());
   },
 
-  // ===== 比照 Illustrator 的原地文字編輯器（緊貼原字長與直/橫排方向、Alt+Enter 換欄/換行、Enter 退出） =====
+  // ===== 比照 Illustrator 的原地文字編輯器（直排字距/欄距與 SVG 數學對齊、Alt+Enter 換欄/換行、Enter 退出） =====
   startInlineTextEdit(textObj) {
     if (!textObj || textObj.type !== 'text' || textObj.locked) return;
     if (this.activeInlineEditor && this.activeInlineEditor.textId === textObj.id) return;
@@ -185,11 +185,10 @@ window.VS.modules.typography = {
 
     viewport.style.position = 'relative';
     s.selectedIds = [textObj.id];
-    this.vs.renderAll();
 
-    // 暫時隱藏底層 SVG 文字本體，避免重影
-    const svgTextEl = this.vs.dom.artworkLayer.querySelector(`[data-id="${textObj.id}"]`);
-    if (svgTextEl) svgTextEl.style.visibility = 'hidden';
+    // 先設定 activeInlineEditor 標記，確保 renderAll() 時底層 SVG 文字保持隱藏、不重影
+    this.activeInlineEditor = { textId: textObj.id, commit: () => {} };
+    this.vs.renderAll();
 
     const vpRect = viewport.getBoundingClientRect();
     const svgRect = svg.getBoundingClientRect();
@@ -207,38 +206,43 @@ window.VS.modules.typography = {
 
     const updateEditorGeometry = () => {
       const bbox = this.vs.getShapeBBox(textObj);
-      const scaledFs = Math.max(12, Math.round((textObj.fontSize || 32) * s.zoom));
-      const scaledLs = (textObj.letterSpacing || 0) * s.zoom;
-      const lh = textObj.lineHeight || 1.25;
+      const fs = textObj.fontSize || 32;
+      const ls = textObj.letterSpacing || 0;
+      const lh = Math.max(1.0, textObj.lineHeight || 1.25);
+      const scaledFs = Math.max(12, fs * s.zoom);
 
       const leftPx = offsetX + s.panX + bbox.x * s.zoom;
       const topPx = offsetY + s.panY + bbox.y * s.zoom;
 
       if (isVertical) {
-        // 直排模式：嚴格鎖定欄寬與字高，呈現貼合字長的窄高直條框；按 Alt+Enter 多一欄時自動向左擴寬
+        // 補償垂直字距為 (0.12 * fs + ls) * zoom，使編輯層字元垂直步距與 SVG 的 1.12*fs + ls 一致、不擠壓重疊
+        const compensatedVerticalSpacing = Math.max(0, (0.12 * fs + ls) * s.zoom);
         const colW = Math.round(bbox.width * s.zoom) + 8;
         const colH = Math.max(scaledFs * 2, Math.round(bbox.height * s.zoom) + 8);
         const rightEdgePx = offsetX + s.panX + (bbox.x + bbox.width) * s.zoom + 4;
+
         editor.style.left = `${rightEdgePx - colW}px`;
         editor.style.top = `${topPx - 2}px`;
         editor.style.width = `${colW}px`;
         editor.style.minWidth = `${colW}px`;
         editor.style.height = `${colH}px`;
         editor.style.minHeight = `${colH}px`;
+        editor.style.letterSpacing = `${compensatedVerticalSpacing}px`;
       } else {
         const boxW = Math.max(scaledFs * 1.5, Math.round(bbox.width * s.zoom) + 12);
         const boxH = Math.max(scaledFs * 1.25, Math.round(bbox.height * s.zoom) + 6);
+
         editor.style.left = `${leftPx - 2}px`;
         editor.style.top = `${topPx - 2}px`;
         editor.style.width = `${boxW}px`;
         editor.style.minWidth = `${boxW}px`;
         editor.style.height = `${boxH}px`;
         editor.style.minHeight = `${boxH}px`;
+        editor.style.letterSpacing = `${ls * s.zoom}px`;
       }
 
       editor.style.fontSize = `${scaledFs}px`;
       editor.style.lineHeight = `${lh}`;
-      editor.style.letterSpacing = `${scaledLs}px`;
     };
 
     editor.style.cssText = `
@@ -271,7 +275,6 @@ window.VS.modules.typography = {
     updateEditorGeometry();
     viewport.appendChild(editor);
 
-    // 聚焦並把游標移到文字最尾端，方便拖曳反白或點擊任意字元前後插字
     editor.focus();
     try {
       const range = document.createRange();
@@ -352,10 +355,8 @@ window.VS.modules.typography = {
       if (e.key === 'Enter') {
         e.preventDefault();
         if (e.altKey) {
-          // Alt + Enter：插入換行（直排時多一欄，橫排時多一行）
           document.execCommand('insertText', false, '\n');
         } else {
-          // 單獨按 Enter：完成編輯並退出
           clearTimeout(outsideTimer);
           commit(true);
         }

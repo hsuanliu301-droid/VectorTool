@@ -1,4 +1,4 @@
-// ===== 專業文字排版、畫布藍框原地編輯、路徑文字、建立外框與多源字體庫模組 (typography.js) =====
+// ===== 專業文字排版、畫布藍框原地編輯（支援拖曳反白、點擊定位游標與換行）、建立外框與字體庫模組 (typography.js) =====
 window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {},
@@ -159,16 +159,17 @@ window.VS.modules.typography = {
 
     if (document.fonts && document.fonts.addEventListener) {
       document.fonts.addEventListener('loadingdone', () => {
-        if (this.vs) this.vs.renderArtwork();
+        if (this.vs && !this.activeInlineEditor) this.vs.renderArtwork();
       });
     }
 
     this.restoreSavedCustomFonts().catch(err => console.warn('還原字體庫略過:', err));
   },
 
-  // ===== 藍框內直接編輯文字（支援 Enter 換行、Ctrl+Enter 或點擊藍框外部完成） =====
+  // ===== 藍框內完整富互動文字編輯器（支援拖曳反白、點擊定位游標、輸入加字與 Enter 換行） =====
   startInlineTextEdit(textObj) {
     if (!textObj || textObj.type !== 'text' || textObj.locked) return;
+    if (this.activeInlineEditor && this.activeInlineEditor.textId === textObj.id) return;
     this.closeInlineTextEdit(true);
 
     const s = this.vs.state;
@@ -179,6 +180,10 @@ window.VS.modules.typography = {
     viewport.style.position = 'relative';
     s.selectedIds = [textObj.id];
     this.vs.renderAll();
+
+    // 暫時隱藏底層 SVG 文字本體，避免編輯時與輸入框重影，同時保留藍色邊界框作為視覺外框
+    const svgTextEl = this.vs.dom.artworkLayer.querySelector(`[data-id="${textObj.id}"]`);
+    if (svgTextEl) svgTextEl.style.visibility = 'hidden';
 
     const vpRect = viewport.getBoundingClientRect();
     const svgRect = svg.getBoundingClientRect();
@@ -194,8 +199,8 @@ window.VS.modules.typography = {
       const bbox = this.vs.getShapeBBox(textObj);
       const leftPx = offsetX + s.panX + bbox.x * s.zoom;
       const topPx = offsetY + s.panY + bbox.y * s.zoom;
-      const widthPx = Math.max(140, bbox.width * s.zoom + 36);
-      const heightPx = Math.max(36, bbox.height * s.zoom + 14);
+      const widthPx = Math.max(120, bbox.width * s.zoom + 24);
+      const heightPx = Math.max(34, bbox.height * s.zoom + 12);
       const scaledFs = Math.max(12, Math.round((textObj.fontSize || 32) * s.zoom));
 
       textarea.style.left = `${leftPx}px`;
@@ -209,38 +214,42 @@ window.VS.modules.typography = {
 
     textarea.style.cssText = `
       position: absolute;
+      box-sizing: border-box;
       font-family: ${textObj.fontFamily || "'Noto Sans TC', sans-serif"};
       font-weight: ${textObj.fontWeight || '400'};
       text-align: ${textObj.textAnchor === 'middle' ? 'center' : (textObj.textAnchor === 'end' ? 'right' : 'left')};
       color: ${textObj.fill && textObj.fill !== 'none' ? textObj.fill : '#111111'};
-      background: rgba(255, 255, 255, 0.96);
-      border: 2px solid #2680eb;
+      caret-color: #2680eb;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1.5px solid #2680eb;
       border-radius: 2px;
       padding: 2px 4px;
       margin: 0;
       outline: none;
-      resize: both;
+      resize: none;
       overflow: hidden;
       z-index: 9999;
-      box-shadow: 0 2px 14px rgba(38, 128, 235, 0.45);
-      user-select: text;
-      -webkit-user-select: text;
+      cursor: text;
+      user-select: text !important;
+      -webkit-user-select: text !important;
       white-space: pre;
     `;
 
     updateEditorGeometry();
     viewport.appendChild(textarea);
 
-    let isReadyToBlur = false;
-    setTimeout(() => {
-      textarea.focus();
-      textarea.select();
-      isReadyToBlur = true;
-    }, 30);
+    // 聚焦並把游標預設放在文字最尾端（不強制全選，方便使用者直接用滑鼠拖曳反白或點擊任一位置插字）
+    textarea.focus();
+    const endPos = textarea.value.length;
+    textarea.setSelectionRange(endPos, endPos);
 
+    let isFinishing = false;
     const commit = (saveChanges) => {
-      if (!this.activeInlineEditor) return;
+      if (isFinishing || !this.activeInlineEditor) return;
+      isFinishing = true;
       this.activeInlineEditor = null;
+      document.removeEventListener('mousedown', onOutsideMouseDown, true);
+
       if (saveChanges) {
         const finalVal = textarea.value === '' ? origText : textarea.value;
         textObj.text = finalVal;
@@ -253,16 +262,25 @@ window.VS.modules.typography = {
       } else {
         textObj.text = origText;
       }
+
       textarea.remove();
       this.vs.renderAll();
     };
+
+    // 點擊藍框外側才結束編輯（完全不干擾框內的滑鼠點擊、拖曳反白或選字操作）
+    const onOutsideMouseDown = (e) => {
+      if (e.target === textarea || textarea.contains(e.target)) return;
+      commit(true);
+    };
+    setTimeout(() => {
+      document.addEventListener('mousedown', onOutsideMouseDown, true);
+    }, 50);
 
     textarea.addEventListener('input', () => {
       textObj.text = textarea.value;
       textObj.name = `文字: ${textarea.value.replace(/\r?\n/g, ' ').slice(0, 12)}`;
       const inpContent = document.getElementById('inpTextContent');
       if (inpContent) inpContent.value = textarea.value;
-      this.vs.renderArtwork();
       if (this.vs.modules.tools) this.vs.modules.tools.renderOverlays();
       updateEditorGeometry();
     });
@@ -276,15 +294,16 @@ window.VS.modules.typography = {
         e.preventDefault();
         commit(true);
       }
+      // 單獨按 Enter 時不做 preventDefault，讓瀏覽器原生插入 \n 換行符
     });
 
+    // 放行框內所有滑鼠事件，僅阻止冒泡到畫布拖曳與選取工具
     textarea.addEventListener('mousedown', (e) => e.stopPropagation());
+    textarea.addEventListener('mousemove', (e) => e.stopPropagation());
+    textarea.addEventListener('mouseup', (e) => e.stopPropagation());
     textarea.addEventListener('dblclick', (e) => e.stopPropagation());
-    textarea.addEventListener('blur', () => {
-      if (isReadyToBlur) commit(true);
-    });
 
-    this.activeInlineEditor = { commit };
+    this.activeInlineEditor = { textId: textObj.id, commit };
   },
 
   closeInlineTextEdit(saveChanges = true) {
@@ -397,7 +416,7 @@ window.VS.modules.typography = {
       this.dynamicFontItems = [...restoredItems, ...nonCustom];
       this.renderFontDropdown();
 
-      if (this.vs) {
+      if (this.vs && !this.activeInlineEditor) {
         this.vs.renderArtwork();
         const first = this.vs.state.shapes.find(item => this.vs.state.selectedIds.includes(item.id));
         if (first) this.syncUI(first);
@@ -538,7 +557,7 @@ window.VS.modules.typography = {
     }
     if (targets.length > 0) {
       targets.forEach(obj => { obj.fontFamily = fontVal; });
-      this.vs.renderArtwork();
+      if (!this.activeInlineEditor) this.vs.renderArtwork();
     }
   },
 
@@ -556,7 +575,7 @@ window.VS.modules.typography = {
         link.onload = () => {
           if (document.fonts && document.fonts.load) {
             document.fonts.load(`32px "${primaryFont}"`).then(() => {
-              if (this.vs) this.vs.renderArtwork();
+              if (this.vs && !this.activeInlineEditor) this.vs.renderArtwork();
             }).catch(() => {});
           }
         };
@@ -564,7 +583,7 @@ window.VS.modules.typography = {
         this.loadedGoogleFonts.add(slug);
       } else if (document.fonts && document.fonts.load) {
         document.fonts.load(`32px "${primaryFont}"`).then(() => {
-          if (this.vs) this.vs.renderArtwork();
+          if (this.vs && !this.activeInlineEditor) this.vs.renderArtwork();
         }).catch(() => {});
       }
       return;
@@ -580,7 +599,7 @@ window.VS.modules.typography = {
         await fontFace.load();
         document.fonts.add(fontFace);
         this.customFontBuffers[primaryFont] = buffer;
-        if (this.vs) this.vs.renderArtwork();
+        if (this.vs && !this.activeInlineEditor) this.vs.renderArtwork();
       } catch (err) {
         console.warn('本機字體 Blob 載入失敗:', err);
       }

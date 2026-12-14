@@ -1,4 +1,4 @@
-// ===== 專業文字排版、畫布原地編輯（getScreenCTM 矩陣對齊、直排字距/欄距對齊、Alt+Enter 換行、Enter 退出）模組 (typography.js) =====
+// ===== 專業文字排版、畫布原地編輯（修正直排雙擊重疊、getScreenCTM 矩陣對齊、Alt+Enter 換行、Enter 退出）模組 (typography.js) =====
 window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {},
@@ -170,7 +170,16 @@ window.VS.modules.typography = {
     document.querySelectorAll('.vs-inline-text-editor').forEach(el => el.remove());
   },
 
-  // ===== 比照 Illustrator 的原地文字編輯器（透過 getScreenCTM 矩陣精準疊合文字位置） =====
+  // 編輯期間隱藏底層 SVG <text> 與所有 <tspan>，徹底消除殘影與重疊
+  setUnderlyingSvgTextHidden(textId, hidden) {
+    if (!this.vs || !this.vs.dom || !this.vs.dom.artworkLayer) return;
+    this.vs.dom.artworkLayer.querySelectorAll(`[data-id="${textId}"]`).forEach(el => {
+      el.style.display = hidden ? 'none' : '';
+      el.style.visibility = hidden ? 'hidden' : 'visible';
+    });
+  },
+
+  // ===== 比照 Illustrator 的原地文字編輯器（解除固定高度擠壓、像素鎖定欄寬與字距） =====
   startInlineTextEdit(textObj) {
     if (!textObj || textObj.type !== 'text' || textObj.locked) return;
     if (this.activeInlineEditor && this.activeInlineEditor.textId === textObj.id) return;
@@ -187,8 +196,7 @@ window.VS.modules.typography = {
     s.selectedIds = [textObj.id];
     this.vs.renderAll();
 
-    // 在隱藏底層文字前，先透過 SVG 原生矩陣 getScreenCTM() 取得文字藍框在螢幕上的精確像素位置
-    const svgTextEl = this.vs.dom.artworkLayer.querySelector(`[data-id="${textObj.id}"]`);
+    // 在隱藏底層文字前，透過 getScreenCTM() 取得文字藍框在螢幕上的精確位置
     const initialBBox = this.vs.getShapeBBox(textObj);
 
     const canvasBoxToViewportPx = (box) => {
@@ -213,7 +221,7 @@ window.VS.modules.typography = {
     const lockedScreenRect = canvasBoxToViewportPx(initialBBox);
 
     this.activeInlineEditor = { textId: textObj.id, commit: () => {} };
-    if (svgTextEl) svgTextEl.style.visibility = 'hidden';
+    this.setUnderlyingSvgTextHidden(textObj.id, true);
 
     const origText = (textObj.text !== undefined && textObj.text !== null) ? String(textObj.text) : '';
     const isVertical = textObj.writingMode === 'vertical-rl';
@@ -222,7 +230,7 @@ window.VS.modules.typography = {
     editor.className = 'vs-inline-text-editor';
     editor.setAttribute('contenteditable', 'true');
     editor.setAttribute('spellcheck', 'false');
-    editor.innerText = origText;
+    editor.textContent = origText;
 
     const updateEditorGeometry = (useLockedPos = false) => {
       const box = useLockedPos ? initialBBox : this.vs.getShapeBBox(textObj);
@@ -231,35 +239,40 @@ window.VS.modules.typography = {
       const ls = textObj.letterSpacing || 0;
       const lh = Math.max(1.0, textObj.lineHeight || 1.25);
       const scaledFs = Math.max(12, fs * px.scale);
+      const colStepPx = Math.max(scaledFs, Math.round(scaledFs * lh));
 
       if (isVertical) {
+        // 直排模式：解除固定高度壓縮（height: auto），並以精準像素鎖定欄寬（lineHeight）與字距（letterSpacing）
         const compensatedVerticalSpacing = Math.max(0, (0.12 * fs + ls) * px.scale);
-        const colW = Math.round(px.width) + 8;
-        const colH = Math.max(scaledFs * 2, Math.round(px.height) + 8);
-        const rightEdge = lockedScreenRect.left + lockedScreenRect.width + 4;
+        const minColW = Math.round(px.width) + 6;
+        const minColH = Math.max(scaledFs * 1.5, Math.round(px.height) + 4);
+        const rightEdge = lockedScreenRect.left + lockedScreenRect.width + 3;
 
-        editor.style.left = `${rightEdge - colW}px`;
+        editor.style.left = 'auto';
+        editor.style.right = `${Math.max(0, viewport.clientWidth - rightEdge)}px`;
         editor.style.top = `${lockedScreenRect.top - 2}px`;
-        editor.style.width = `${colW}px`;
-        editor.style.minWidth = `${colW}px`;
-        editor.style.height = `${colH}px`;
-        editor.style.minHeight = `${colH}px`;
+        editor.style.width = 'auto';
+        editor.style.minWidth = `${minColW}px`;
+        editor.style.height = 'auto';
+        editor.style.minHeight = `${minColH}px`;
+        editor.style.lineHeight = `${colStepPx}px`;
         editor.style.letterSpacing = `${compensatedVerticalSpacing}px`;
       } else {
         const boxW = Math.max(scaledFs * 1.5, Math.round(px.width) + 12);
         const boxH = Math.max(scaledFs * 1.25, Math.round(px.height) + 6);
 
+        editor.style.right = 'auto';
         editor.style.left = `${lockedScreenRect.left - 2}px`;
         editor.style.top = `${lockedScreenRect.top - 2}px`;
-        editor.style.width = `${boxW}px`;
+        editor.style.width = 'auto';
         editor.style.minWidth = `${boxW}px`;
-        editor.style.height = `${boxH}px`;
+        editor.style.height = 'auto';
         editor.style.minHeight = `${boxH}px`;
+        editor.style.lineHeight = `${colStepPx}px`;
         editor.style.letterSpacing = `${ls * px.scale}px`;
       }
 
       editor.style.fontSize = `${scaledFs}px`;
-      editor.style.lineHeight = `${lh}`;
     };
 
     editor.style.cssText = `
@@ -286,8 +299,8 @@ window.VS.modules.typography = {
       cursor: text;
       user-select: text !important;
       -webkit-user-select: text !important;
-      white-space: pre;
-      overflow: visible;
+      white-space: pre !important;
+      overflow: visible !important;
     `;
 
     updateEditorGeometry(true);
@@ -304,7 +317,7 @@ window.VS.modules.typography = {
     } catch (_) {}
 
     const readPlainText = () => {
-      return editor.innerText.replace(/\r\n/g, '\n').replace(/\n$/, '');
+      return (editor.innerText || editor.textContent || '').replace(/\r\n/g, '\n').replace(/\n$/, '');
     };
 
     let isFinishing = false;
@@ -330,6 +343,7 @@ window.VS.modules.typography = {
 
       editor.remove();
       this.cleanupStaleInlineEditors();
+      this.setUnderlyingSvgTextHidden(textObj.id, false);
       this.vs.renderAll();
     };
 
@@ -350,6 +364,7 @@ window.VS.modules.typography = {
       const inpContent = document.getElementById('inpTextContent');
       if (inpContent) inpContent.value = val;
       if (this.vs.modules.tools) this.vs.modules.tools.renderOverlays();
+      this.setUnderlyingSvgTextHidden(textObj.id, true);
       updateEditorGeometry(false);
     });
 
@@ -764,13 +779,11 @@ window.VS.modules.typography = {
     const s = this.vs.state;
     const hitShape = hitPathId ? s.shapes.find(item => item.id === hitPathId) : null;
 
-    // 若點到既有的文字物件，直接進入原地游標編輯模式
     if (hitShape && hitShape.type === 'text') {
       this.startInlineTextEdit(hitShape);
       return;
     }
 
-    // 其餘情況（即使背景有矩形或路徑）一律直接建立一般文字物件並進入編輯
     const created = this.insertNewTextObject(pt, 'Vector Studio 設計', null);
     if (created) {
       this.startInlineTextEdit(created);

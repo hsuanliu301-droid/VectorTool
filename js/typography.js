@@ -1,4 +1,4 @@
-// ===== 專業文字排版、畫布原地編輯（修正直排雙擊重疊、getScreenCTM 矩陣對齊、Alt+Enter 換行、Enter 退出）模組 (typography.js) =====
+// ===== 專業文字排版、畫布原地編輯（徹底消除底層重影、直排雙擊不重疊、Alt+Enter 換行、Enter 退出）模組 (typography.js) =====
 window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {},
@@ -170,16 +170,27 @@ window.VS.modules.typography = {
     document.querySelectorAll('.vs-inline-text-editor').forEach(el => el.remove());
   },
 
-  // 編輯期間隱藏底層 SVG <text> 與所有 <tspan>，徹底消除殘影與重疊
+  // 雙重強制隱藏底層 SVG <text> 與所有 <tspan>，徹底避免編輯時與編輯層重疊雙影
   setUnderlyingSvgTextHidden(textId, hidden) {
     if (!this.vs || !this.vs.dom || !this.vs.dom.artworkLayer) return;
     this.vs.dom.artworkLayer.querySelectorAll(`[data-id="${textId}"]`).forEach(el => {
-      el.style.display = hidden ? 'none' : '';
-      el.style.visibility = hidden ? 'hidden' : 'visible';
+      if (hidden) {
+        el.setAttribute('display', 'none');
+        el.setAttribute('opacity', '0');
+        el.style.setProperty('display', 'none', 'important');
+        el.style.setProperty('visibility', 'hidden', 'important');
+        el.style.setProperty('opacity', '0', 'important');
+      } else {
+        el.removeAttribute('display');
+        el.removeAttribute('opacity');
+        el.style.removeProperty('display');
+        el.style.removeProperty('visibility');
+        el.style.removeProperty('opacity');
+      }
     });
   },
 
-  // ===== 比照 Illustrator 的原地文字編輯器（解除固定高度擠壓、像素鎖定欄寬與字距） =====
+  // ===== 比照 Illustrator 的原地文字編輯器（徹底消除底層重影與字元重疊） =====
   startInlineTextEdit(textObj) {
     if (!textObj || textObj.type !== 'text' || textObj.locked) return;
     if (this.activeInlineEditor && this.activeInlineEditor.textId === textObj.id) return;
@@ -242,7 +253,6 @@ window.VS.modules.typography = {
       const colStepPx = Math.max(scaledFs, Math.round(scaledFs * lh));
 
       if (isVertical) {
-        // 直排模式：解除固定高度壓縮（height: auto），並以精準像素鎖定欄寬（lineHeight）與字距（letterSpacing）
         const compensatedVerticalSpacing = Math.max(0, (0.12 * fs + ls) * px.scale);
         const minColW = Math.round(px.width) + 6;
         const minColH = Math.max(scaledFs * 1.5, Math.round(px.height) + 4);

@@ -20,13 +20,13 @@ VectorStudio/
 │   └── studio.css      # 深色專業介面樣式、面板佈局、控制點與參考線樣式
 ├── INFO.md             # 本專案架構說明文件
 └── js/
-    ├── core.js         # 主控核心 (window.VS)：全域 state、SVG 渲染引擎（支援 subPaths 複合輪廓）、多工作區渲染、Undo/Redo、群組/遮罩/隔離模式
+    ├── core.js         # 主控核心 (window.VS)：全域 state、SVG 渲染引擎（支援 subPaths 複合輪廓與多行橫/直排 tspan）、多工作區渲染、Undo/Redo、群組/遮罩/隔離模式
     ├── artboard.js     # 多工作區域管理與頁序排序 (▲/▼)、預設規格 (A4/A3/B4/名片/IG/FHD)、動態尺標與輔助參考線
-    ├── tools.js        # 繪圖工具、鋼筆增減錨點 (+/-) 與轉換錨點 (Shift+C)、工作區域編輯 (Shift+O)、即時圓角小圓點、形狀建立程式 (Shift+M)、Ai 原生滾輪操控
-    ├── typography.js   # 專業文字排版、自訂懸停/滾輪預覽字體選單、IndexedDB 永久字體庫、直排文字與獨立字元建立外框 (Ctrl+Shift+O)
+    ├── tools.js        # 繪圖工具、鋼筆增減錨點 (+/-) 與轉換錨點 (Shift+C)、雙擊原地編輯文字觸發、Alt+點擊關鍵物件標示、工作區域編輯 (Shift+O)、即時圓角小圓點、形狀建立程式 (Shift+M)、Ai 原生滾輪操控
+    ├── typography.js   # 專業文字排版、畫布原地編輯器（支援橫/直排原順序游標、Alt+Enter 換行/換欄、Enter/點空白處退出）、懸停/滾輪預覽字體選單、IndexedDB 永久字體庫、路徑文字與獨立字元建立外框 (Ctrl+Shift+O)
     ├── gradient.js     # 互動式漸層編輯器（線性/放射狀漸層、色標拖曳增刪、畫布漸層方向拉桿）
-    ├── align.js        # 對齊與均分物件（對齊畫板 / 選取範圍 / 關鍵物件）與圖層前後順序排列
-    ├── trace.js        # 進階影像描圖（黑白閾值 / 灰階 / 多色輪廓追蹤 Moore-Neighbor + RDP 平滑簡化 + 雜點過濾 + 即時預覽）
+    ├── align.js        # 對齊與均分物件（畫板 / 選取範圍 / 關鍵物件基準）、兩端自動等距排開 (equalGapH/V) 與跟隨工作區單位 (mm/px) 的指定間距排開 (spaceH/V)、圖層前後順序排列
+    ├── trace.js        # 進階影像描圖（黑白閾值 / 灰階 / 多色輪廓追蹤 Moore-Neighbor + RDP 平滑簡化 + 雜點過濾 + 即時預覽與保留底圖）
     ├── shortcuts.js    # Adobe Illustrator 快捷鍵系統與鍵盤事件監聽
     ├── io.js           # .vsai 專案工作檔儲存/開啟、SVG/點陣圖置入、多工作區勾選匯出與進度條 (SVG/PDF/PNG/JPG/WebP + ZIP)
     └── draft.js        # IndexedDB 自動暫存草稿恢復機制
@@ -37,7 +37,7 @@ window.VS.state = {
   ctrlTempSelect: false,
   shapes: [],                  // 畫布所有物件陣列（幾何、路徑、文字、點陣圖）
   selectedIds: [],             // 目前選取的物件 ID 陣列
-  keyObjectId: null,           // 對齊關鍵物件 ID
+  keyObjectId: null,           // 對齊關鍵物件 ID（多選後 Alt+點擊已選取物件設定，畫面顯示橘色粗框）
   isolatedGroupId: null,       // 隔離編輯模式中的群組/遮罩 ID
   outlineView: false,          // Ctrl+Y 外框線骨架檢視模式
   activeColorTarget: 'fill',   // 'fill' | 'stroke'

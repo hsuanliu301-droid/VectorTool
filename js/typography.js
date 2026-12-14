@@ -746,24 +746,13 @@ window.VS.modules.typography = {
     const s = this.vs.state;
     const hitShape = hitPathId ? s.shapes.find(item => item.id === hitPathId) : null;
 
+    // 若點到既有的文字物件，直接進入原地游標編輯模式
     if (hitShape && hitShape.type === 'text') {
       this.startInlineTextEdit(hitShape);
       return;
     }
 
-    const isValidPath = hitShape && ['path', 'rect', 'ellipse', 'star', 'line'].includes(hitShape.type);
-
-    if (isValidPath && this.vs.modules.tools) {
-      this.vs.modules.tools.convertShapeToPath(hitShape);
-    }
-
-    if (isValidPath) {
-      const txt = prompt('輸入沿著路徑排列的文字：', 'Vector Studio 設計');
-      if (!txt || !txt.trim()) return;
-      this.insertNewTextObject(pt, txt, hitShape.id);
-      return;
-    }
-
+    // 其餘情況（即使背景有矩形或路徑）一律直接建立一般文字物件並進入編輯
     const created = this.insertNewTextObject(pt, 'Vector Studio 設計', null);
     if (created) {
       this.startInlineTextEdit(created);

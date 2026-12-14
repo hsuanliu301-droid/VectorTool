@@ -133,7 +133,7 @@
         <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
       </button>
 
-      <button class="tool-btn" data-tool="text" title="文字工具 (T) — 點擊畫布輸入文字，或點擊路徑建立路徑文字">
+      <button class="tool-btn" data-tool="text" title="文字工具 (T) — 點擊畫布輸入文字，或雙擊現有文字直接編輯">
         <svg viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
         <span class="tool-shortcut-tag">T</span>
       </button>
@@ -240,7 +240,7 @@
             </select>
           </div>
 
-          <!-- 黑白閾值滑桿 (黑白模式顯示) -->
+          <!-- 黑白閾值滑桿 -->
           <div id="traceThresholdRow" style="display:none;margin-bottom:6px;">
             <div style="display:flex;justify-content:space-between;font-size:10px;color:#bbb;margin-bottom:2px;">
               <span>黑白閾值 (Threshold)</span>
@@ -249,7 +249,7 @@
             <input type="range" id="rngTraceThreshold" min="10" max="245" value="145" style="width:100%;accent-color:#ff9a00;" />
           </div>
 
-          <!-- 色彩數量滑桿 (灰階/彩色模式顯示) -->
+          <!-- 色彩數量滑桿 -->
           <div id="traceColorsRow" style="margin-bottom:6px;">
             <div style="display:flex;justify-content:space-between;font-size:10px;color:#bbb;margin-bottom:2px;">
               <span>色彩 / 階層數量</span>
@@ -457,23 +457,32 @@
 
         <div class="prop-section">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-            <span class="prop-title" style="margin:0;">均分間距 & 對齊至</span>
+            <span class="prop-title" style="margin:0;">等距排開 & 對齊基準</span>
           </div>
+
+          <!-- 1. 以兩端物件為基準，自動等距排開中間所有物件 -->
+          <div style="display:flex;gap:4px;margin-bottom:6px;">
+            <button class="icon-action-btn" data-dist="equalGapH" style="flex:1;" title="固定最左與最右兩端物件，將中間所有物件水平等距排開">↔ 兩端自動等距</button>
+            <button class="icon-action-btn" data-dist="equalGapV" style="flex:1;" title="固定最上與最下兩端物件，將中間所有物件垂直等距排開">↕ 兩端自動等距</button>
+          </div>
+
+          <!-- 2. 以指定數值（支援關鍵物件或首個物件為單位）等距排開 -->
           <div style="display:flex;gap:4px;align-items:center;margin-bottom:8px;">
-            <button class="svg-icon-btn" data-dist="spaceV" title="垂直均分間距" style="width:32px;">
-              <svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="4"/><path d="M12 9v6M10 11l2-2 2 2M10 13l2 2 2-2"/><rect x="6" y="16" width="12" height="4"/></svg>
-            </button>
-            <button class="svg-icon-btn" data-dist="spaceH" title="水平均分間距" style="width:32px;">
+            <button class="svg-icon-btn" data-dist="spaceH" title="依指定間距水平等距排開（若選取關鍵物件則以關鍵物件為基準）" style="width:32px;">
               <svg viewBox="0 0 24 24"><rect x="4" y="6" width="4" height="12"/><path d="M9 12h6M11 10l-2 2 2 2M13 10l2 2-2 2"/><rect x="16" y="6" width="4" height="12"/></svg>
             </button>
-            <div class="input-group" style="flex:1;"><label>間距</label><input type="number" id="inpDistSpace" value="0" min="0" /></div>
+            <button class="svg-icon-btn" data-dist="spaceV" title="依指定間距垂直等距排開（若選取關鍵物件則以關鍵物件為基準）" style="width:32px;">
+              <svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="4"/><path d="M12 9v6M10 11l2-2 2 2M10 13l2 2 2-2"/><rect x="6" y="16" width="12" height="4"/></svg>
+            </button>
+            <div class="input-group" style="flex:1;" title="輸入物件之間的淨間距 (px)"><label>間距</label><input type="number" id="inpDistSpace" value="10" step="1" /></div>
           </div>
+
           <div class="color-row">
             <span>對齊基準 (Align To)：</span>
             <div style="display:flex;gap:4px;">
-              <button class="icon-action-btn active-mini" data-alignto="artboard">畫板</button>
-              <button class="icon-action-btn" data-alignto="selection">選取</button>
-              <button class="icon-action-btn" data-alignto="key">關鍵物件</button>
+              <button class="icon-action-btn active-mini" data-alignto="artboard" title="對齊工作區域">畫板</button>
+              <button class="icon-action-btn" data-alignto="selection" title="對齊選取範圍">選取</button>
+              <button class="icon-action-btn" data-alignto="key" title="對齊關鍵物件 (先多選再點一下基準物件)">關鍵物件</button>
             </div>
           </div>
         </div>
@@ -517,7 +526,7 @@
           <div class="prop-title">字元設定 (Character)</div>
           <div class="input-group" style="margin-bottom:6px;">
             <label>內容</label>
-            <input type="text" id="inpTextContent" placeholder="選取文字物件後在此編輯..." />
+            <input type="text" id="inpTextContent" placeholder="雙擊畫布文字可直接輸入，或在此編輯..." />
           </div>
 
           <div style="margin-bottom:6px;position:relative;">
@@ -598,7 +607,7 @@
   <div class="statusbar">
     <span id="statusTool">工具: 選取工具 (V)</span>
     <span id="statusCoords">X: 0, Y: 0</span>
-    <span id="statusHint" style="color:#888;">提示：+ / - 在路徑上增減錨點；Shift+C 轉換尖角與平滑曲線</span>
+    <span id="statusHint" style="color:#888;">提示：雙擊畫布上的文字可直接編輯內容；Ctrl+Enter 完成輸入</span>
   </div>
 
   <!-- 多格式匯出視窗 -->
@@ -651,10 +660,10 @@
         <div class="shortcut-row"><span>工作區域工具 (縮放/複製畫板)</span><kbd>Shift + O</kbd></div>
         <div class="shortcut-row"><span>矩形 / 橢圓 / 線段</span><span><kbd>M</kbd> / <kbd>L</kbd> / <kbd>\</kbd></span></div>
         <div class="shortcut-row"><span>文字 / 漸層 / 滴管</span><span><kbd>T</kbd> / <kbd>G</kbd> / <kbd>I</kbd></span></div>
+        <div class="shortcut-row"><span>雙擊畫布文字</span><kbd>原地直接編輯文字</kbd></div>
         <div class="shortcut-row"><span>放大縮小畫布 (Ai 原生滾輪)</span><kbd>Alt + 滾輪</kbd></div>
         <div class="shortcut-row"><span>左右水平捲動畫布 (Ai 原生滾輪)</span><kbd>Ctrl + 滾輪</kbd></div>
         <div class="shortcut-row"><span>手形平移 / 縮放工具</span><span><kbd>H</kbd> (<kbd>Space</kbd>) / <kbd>Z</kbd></span></div>
-        <div class="shortcut-row"><span>Alt + 拖曳物件/畫板</span><kbd>原地複製物件或工作區</kbd></div>
         <div class="shortcut-row"><span>再次變形 / 重複複製</span><kbd>Ctrl + D</kbd></div>
         <div class="shortcut-row"><span>群組 / 解散群組</span><span><kbd>Ctrl + G</kbd> / <kbd>Shift+G</kbd></span></div>
         <div class="shortcut-row"><span>製作 / 釋放剪裁遮罩</span><span><kbd>Ctrl + 7</kbd> / <kbd>Alt+7</kbd></span></div>

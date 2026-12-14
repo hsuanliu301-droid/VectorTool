@@ -383,15 +383,19 @@ window.VS.modules.tools = {
         box.setAttribute('pointer-events', 'none');
         layer.appendChild(box);
 
+        // 關鍵物件 (Key Object) 醒目橘色外框標示
         if (s.keyObjectId && s.selectedIds.includes(s.keyObjectId) && s.selectedIds.length > 1) {
           const kObj = s.shapes.find(item => item.id === s.keyObjectId);
           if (kObj) {
             const kb = this.vs.getShapeBBox(kObj);
             const kBox = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-            kBox.setAttribute('x', kb.x); kBox.setAttribute('y', kb.y);
-            kBox.setAttribute('width', kb.width); kBox.setAttribute('height', kb.height);
-            kBox.setAttribute('class', 'key-bbox-rect');
-            kBox.setAttribute('stroke-width', 2.4 * invZ);
+            kBox.setAttribute('x', kb.x - 1.5 * invZ);
+            kBox.setAttribute('y', kb.y - 1.5 * invZ);
+            kBox.setAttribute('width', kb.width + 3 * invZ);
+            kBox.setAttribute('height', kb.height + 3 * invZ);
+            kBox.setAttribute('fill', 'rgba(255, 122, 0, 0.06)');
+            kBox.setAttribute('stroke', '#ff7a00');
+            kBox.setAttribute('stroke-width', 2.8 * invZ);
             kBox.setAttribute('pointer-events', 'none');
             layer.appendChild(kBox);
           }
@@ -751,7 +755,7 @@ window.VS.modules.tools = {
       if (!svg || !svg.contains(e.target)) return;
       const pt = this.vs.screenToCanvas(e.clientX, e.clientY);
       const textObj = this.findTextShapeAt(e.target, pt);
-      if (textObj && (!textObj.groupId && !textObj.clipGroupId || s.isolatedGroupId)) {
+      if (textObj && ((!textObj.groupId && !textObj.clipGroupId) || s.isolatedGroupId)) {
         e.preventDefault();
         e.stopPropagation();
         this.dragSession = null;
@@ -1089,9 +1093,10 @@ window.VS.modules.tools = {
           const hitShape = s.shapes.find(item => item.id === hitId);
           if (!hitShape || hitShape.locked) return;
 
+          // 1. 抗 DOM 重繪雙擊偵測：550ms 內連續兩次點擊同一個文字物件，直接進入編輯模式並阻斷後方重繪
           const now = Date.now();
           if (hitShape.type === 'text' && !e.shiftKey && !e.altKey) {
-            if (this.lastTextClickInfo.id === hitShape.id && (now - this.lastTextClickInfo.time) < 600) {
+            if (this.lastTextClickInfo.id === hitShape.id && (now - this.lastTextClickInfo.time) < 550) {
               this.lastTextClickInfo = { id: null, time: 0 };
               this.dragSession = null;
               if ((!hitShape.groupId && !hitShape.clipGroupId) || s.isolatedGroupId) {
@@ -1105,6 +1110,19 @@ window.VS.modules.tools = {
           } else {
             this.lastTextClickInfo = { id: null, time: 0 };
           }
+
+          // 2. Adobe Illustrator 關鍵物件 (Key Object) 操作：
+          // 當已選取多個物件時，按住 Alt + 點擊其中一個已選取物件，設為橘色框關鍵物件（不複製）並自動切換對齊基準為「關鍵物件」
+          if (e.altKey && s.selectedIds.includes(hitId) && s.selectedIds.length > 1) {
+            s.keyObjectId = hitId;
+            if (this.vs.modules.align && typeof this.vs.modules.align.setAlignTo === 'function') {
+              this.vs.modules.align.setAlignTo('key');
+            }
+            this.dragSession = null;
+            this.vs.renderAll();
+            return;
+          }
+
           const sb = this.vs.getShapeBBox(hitShape);
           const scx = sb.x + sb.width / 2, scy = sb.y + sb.height / 2;
           const ownerAb = (s.artboards || []).find(a =>
@@ -1119,36 +1137,29 @@ window.VS.modules.tools = {
           }
 
           if (e.shiftKey) {
-            if (s.selectedIds.includes(hitId)) s.selectedIds = s.selectedIds.filter(id => !groupIds.includes(id));
-            else s.selectedIds = Array.from(new Set([...s.selectedIds, ...groupIds]));
+            if (s.selectedIds.includes(hitId)) {
+              s.selectedIds = s.selectedIds.filter(id => !groupIds.includes(id));
+              if (s.keyObjectId === hitId) s.keyObjectId = null;
+            } else {
+              s.selectedIds = Array.from(new Set([...s.selectedIds, ...groupIds]));
+              if (!s.keyObjectId) s.keyObjectId = hitId;
+            }
           } else if (s.selectedIds.includes(hitId) && s.selectedIds.length > 1) {
-            s.keyObjectId = hitId;
+            // 維持目前多選集合不打散，方便直接拖曳移動整個多選群組
           } else {
             s.selectedIds = groupIds;
             s.keyObjectId = hitId;
           }
 
-          if (e.altKey) {
-            const clones = [];
-            s.selectedIds.forEach(id => {
-              const src = s.shapes.find(item => item.id === id);
-              if (!src) return;
-              const copy = JSON.parse(JSON.stringify(src));
-              copy.id = this.vs.genId(copy.type);
-              copy.name = `${copy.name} 拷貝`;
-              s.shapes.push(copy);
-              clones.push(copy.id);
-            });
-            s.selectedIds = clones;
-          }
-
+          // 若按住 Alt 準備拖曳複製（單選或未觸發關鍵物件時），延遲到真正拖曳超過 3px 才建立複本，避免純 Alt+點擊誤複製
           this.dragSession = {
             mode: 'move',
             startPt: pt,
             origShapes: JSON.parse(JSON.stringify(s.shapes.filter(item => s.selectedIds.includes(item.id)))),
             origBBox: this.vs.getSelectionBBox(),
             moved: false,
-            isAltCopy: e.altKey
+            pendingAltCopy: e.altKey,
+            isAltCopy: false
           };
           this.vs.renderAll();
         } else {
@@ -1202,22 +1213,25 @@ window.VS.modules.tools = {
         this.vs.renderAll();
         return;
       }
-  
+
       if (activeTool === 'text' && this.vs.modules.typography) {
-          const hitText = this.findTextShapeAt(e.target, pt);
-          if (hitText) {
+        const hitText = this.findTextShapeAt(e.target, pt);
+        if (hitText) {
+          const now = Date.now();
+          if (this.lastTextClickInfo.id === hitText.id && (now - this.lastTextClickInfo.time) < 550) {
             this.lastTextClickInfo = { id: null, time: 0 };
             this.vs.modules.typography.startInlineTextEdit(hitText);
             return;
           }
-          const hitId = this.findTopShapeAt(e.target);
-          this.vs.modules.typography.createTextAt(pt, hitId);
+          this.lastTextClickInfo = { id: hitText.id, time: now };
+          s.selectedIds = [hitText.id];
+          this.vs.renderAll();
           return;
         }
-          const hitId = this.findTopShapeAt(e.target);
-          this.vs.modules.typography.createTextAt(pt, hitId);
-          return;
-        }
+        const hitId = this.findTopShapeAt(e.target);
+        this.vs.modules.typography.createTextAt(pt, hitId);
+        return;
+      }
 
       if (['rect', 'ellipse', 'star', 'line'].includes(activeTool)) {
         const shape = {
@@ -1375,7 +1389,23 @@ window.VS.modules.tools = {
 
       if (ds.mode === 'move') {
         let dx = pt.x - ds.startPt.x, dy = pt.y - ds.startPt.y;
-        if (!ds.moved && Math.hypot(dx, dy) < 2.5 / s.zoom) return;
+        if (!ds.moved && Math.hypot(dx, dy) < 3 / s.zoom) return;
+
+        // 真正開始拖曳時若按住 Alt，才建立拷貝複本
+        if (ds.pendingAltCopy && !ds.isAltCopy) {
+          ds.pendingAltCopy = false;
+          ds.isAltCopy = true;
+          const clones = [];
+          ds.origShapes.forEach(src => {
+            const copy = JSON.parse(JSON.stringify(src));
+            copy.id = this.vs.genId(copy.type);
+            copy.name = `${copy.name} 拷貝`;
+            s.shapes.push(copy);
+            clones.push(copy.id);
+          });
+          s.selectedIds = clones;
+          ds.origShapes = JSON.parse(JSON.stringify(s.shapes.filter(item => s.selectedIds.includes(item.id))));
+        }
 
         if (e.shiftKey) {
           const angle = Math.atan2(dy, dx);
@@ -1608,6 +1638,9 @@ window.VS.modules.tools = {
           return !(b.x + b.width < r.x || b.x > r.x + r.width || b.y + b.height < r.y || b.y > r.y + r.height);
         }).map(item => item.id);
         this.vs.state.selectedIds = Array.from(new Set([...this.vs.state.selectedIds, ...hits]));
+        if (this.vs.state.selectedIds.length > 0 && !this.vs.state.keyObjectId) {
+          this.vs.state.keyObjectId = this.vs.state.selectedIds[0];
+        }
       } else if (ds.mode === 'createShape') {
         const obj = this.vs.state.shapes.find(item => item.id === ds.shapeId);
         const isTooSmall = obj && (

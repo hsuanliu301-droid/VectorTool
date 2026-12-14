@@ -379,6 +379,7 @@ window.VS.modules.tools = {
         box.setAttribute('width', bbox.width); box.setAttribute('height', bbox.height);
         box.setAttribute('class', 'bbox-rect');
         box.setAttribute('stroke-width', 1.2 * invZ);
+        box.setAttribute('pointer-events', 'none');
         layer.appendChild(box);
 
         if (s.keyObjectId && s.selectedIds.includes(s.keyObjectId) && s.selectedIds.length > 1) {
@@ -390,6 +391,7 @@ window.VS.modules.tools = {
             kBox.setAttribute('width', kb.width); kBox.setAttribute('height', kb.height);
             kBox.setAttribute('class', 'key-bbox-rect');
             kBox.setAttribute('stroke-width', 2.4 * invZ);
+            kBox.setAttribute('pointer-events', 'none');
             layer.appendChild(kBox);
           }
         }
@@ -732,19 +734,20 @@ window.VS.modules.tools = {
 
     // 雙擊畫布物件或藍框範圍：若是文字方塊則進入藍框原地直接編輯
     svg.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       const pt = this.vs.screenToCanvas(e.clientX, e.clientY);
       const hitId = this.findTopShapeAt(e.target);
       let shape = hitId ? s.shapes.find(item => item.id === hitId) : null;
 
-      // 若沒精準點中筆畫，檢查游標是否落在已選取文字的藍色選取框內部
-      if (!shape && s.selectedIds.length === 1) {
-        const selObj = s.shapes.find(item => item.id === s.selectedIds[0]);
-        if (selObj && selObj.type === 'text') {
-          const b = this.vs.getShapeBBox(selObj);
-          if (pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height) {
-            shape = selObj;
-          }
-        }
+      // 若沒直接點中文字筆畫，檢查游標是否落在任一文字的藍色邊界框範圍內
+      if (!shape) {
+        const hitTextByBox = [...s.shapes].reverse().find(item => {
+          if (item.type !== 'text' || !item.visible || item.locked) return false;
+          const b = this.vs.getShapeBBox(item);
+          return pt.x >= b.x - 6 && pt.x <= b.x + b.width + 6 && pt.y >= b.y - 6 && pt.y <= b.y + b.height + 6;
+        });
+        if (hitTextByBox) shape = hitTextByBox;
       }
 
       if (shape) {
@@ -1072,7 +1075,17 @@ window.VS.modules.tools = {
           };
           return;
         }
-        const hitId = this.findTopShapeAt(e.target);
+        let hitId = this.findTopShapeAt(e.target);
+        // 若點擊文字框內空白處也視為選取該文字
+        if (!hitId) {
+          const hitText = [...s.shapes].reverse().find(item => {
+            if (item.type !== 'text' || !item.visible || item.locked) return false;
+            const b = this.vs.getShapeBBox(item);
+            return pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + b.height;
+          });
+          if (hitText) hitId = hitText.id;
+        }
+
         if (hitId) {
           const hitShape = s.shapes.find(item => item.id === hitId);
           if (!hitShape || hitShape.locked) return;

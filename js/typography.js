@@ -1,4 +1,4 @@
-// ===== 專業文字排版、畫布原地編輯（直排字距/欄距精準對齊、Alt+Enter 換欄/換行、Enter 退出）模組 (typography.js) =====
+// ===== 專業文字排版、畫布原地編輯（getScreenCTM 矩陣對齊、直排字距/欄距對齊、Alt+Enter 換行、Enter 退出）模組 (typography.js) =====
 window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {},
@@ -170,7 +170,8 @@ window.VS.modules.typography = {
     document.querySelectorAll('.vs-inline-text-editor').forEach(el => el.remove());
   },
 
-startInlineTextEdit(textObj) {
+  // ===== 比照 Illustrator 的原地文字編輯器（透過 getScreenCTM 矩陣精準疊合文字位置） =====
+  startInlineTextEdit(textObj) {
     if (!textObj || textObj.type !== 'text' || textObj.locked) return;
     if (this.activeInlineEditor && this.activeInlineEditor.textId === textObj.id) return;
 
@@ -179,34 +180,40 @@ startInlineTextEdit(textObj) {
 
     const s = this.vs.state;
     const viewport = this.vs.dom.viewport;
-    const svg = this.vs.dom.svg;
-    if (!viewport || !svg) return;
+    const worldGroup = this.vs.dom.worldGroup;
+    if (!viewport || !worldGroup) return;
 
     viewport.style.position = 'relative';
     s.selectedIds = [textObj.id];
     this.vs.renderAll();
 
-    // 直接讀取底層 SVG 文字在畫面上的真實像素座標，確保編輯框與文字 100% 重疊不分離
+    // 在隱藏底層文字前，先透過 SVG 原生矩陣 getScreenCTM() 取得文字藍框在螢幕上的精確像素位置
     const svgTextEl = this.vs.dom.artworkLayer.querySelector(`[data-id="${textObj.id}"]`);
-    const vpRect = viewport.getBoundingClientRect();
-    let realLeft = null, realTop = null, realWidth = null, realHeight = null;
-    if (svgTextEl) {
-      const tRect = svgTextEl.getBoundingClientRect();
-      if (tRect.width > 0 && tRect.height > 0) {
-        realLeft = tRect.left - vpRect.left;
-        realTop = tRect.top - vpRect.top;
-        realWidth = tRect.width;
-        realHeight = tRect.height;
-      }
-    }
+    const initialBBox = this.vs.getShapeBBox(textObj);
 
-    // 取得真實座標後，再設定 activeInlineEditor 並隱藏底層 SVG 文字避免重影
+    const canvasBoxToViewportPx = (box) => {
+      const vpRect = viewport.getBoundingClientRect();
+      const ctm = worldGroup.getScreenCTM();
+      if (ctm) {
+        const left = ctm.a * box.x + ctm.e - vpRect.left;
+        const top = ctm.d * box.y + ctm.f - vpRect.top;
+        const width = box.width * ctm.a;
+        const height = box.height * ctm.d;
+        return { left, top, width, height, scale: ctm.a };
+      }
+      return {
+        left: s.panX + box.x * s.zoom,
+        top: s.panY + box.y * s.zoom,
+        width: box.width * s.zoom,
+        height: box.height * s.zoom,
+        scale: s.zoom
+      };
+    };
+
+    const lockedScreenRect = canvasBoxToViewportPx(initialBBox);
+
     this.activeInlineEditor = { textId: textObj.id, commit: () => {} };
     if (svgTextEl) svgTextEl.style.visibility = 'hidden';
-
-    const svgRect = svg.getBoundingClientRect();
-    const offsetX = svgRect.left - vpRect.left;
-    const offsetY = svgRect.top - vpRect.top;
 
     const origText = (textObj.text !== undefined && textObj.text !== null) ? String(textObj.text) : '';
     const isVertical = textObj.writingMode === 'vertical-rl';
@@ -217,44 +224,38 @@ startInlineTextEdit(textObj) {
     editor.setAttribute('spellcheck', 'false');
     editor.innerText = origText;
 
-    const updateEditorGeometry = (useInitialRealRect = false) => {
-      const bbox = this.vs.getShapeBBox(textObj);
+    const updateEditorGeometry = (useLockedPos = false) => {
+      const box = useLockedPos ? initialBBox : this.vs.getShapeBBox(textObj);
+      const px = useLockedPos ? lockedScreenRect : canvasBoxToViewportPx(box);
       const fs = textObj.fontSize || 32;
       const ls = textObj.letterSpacing || 0;
       const lh = Math.max(1.0, textObj.lineHeight || 1.25);
-      const scaledFs = Math.max(12, fs * s.zoom);
-
-      const leftPx = (useInitialRealRect && realLeft !== null)
-        ? realLeft
-        : (offsetX + s.panX + bbox.x * s.zoom);
-      const topPx = (useInitialRealRect && realTop !== null)
-        ? realTop
-        : (offsetY + s.panY + bbox.y * s.zoom);
+      const scaledFs = Math.max(12, fs * px.scale);
 
       if (isVertical) {
-        const compensatedVerticalSpacing = Math.max(0, (0.12 * fs + ls) * s.zoom);
-        const colW = ((useInitialRealRect && realWidth !== null) ? Math.round(realWidth) : Math.round(bbox.width * s.zoom)) + 8;
-        const colH = Math.max(scaledFs * 2, ((useInitialRealRect && realHeight !== null) ? Math.round(realHeight) : Math.round(bbox.height * s.zoom)) + 8);
-        const rightEdgePx = leftPx + colW;
+        const compensatedVerticalSpacing = Math.max(0, (0.12 * fs + ls) * px.scale);
+        const colW = Math.round(px.width) + 8;
+        const colH = Math.max(scaledFs * 2, Math.round(px.height) + 8);
+        const rightEdge = lockedScreenRect.left + lockedScreenRect.width + 4;
 
-        editor.style.left = `${rightEdgePx - colW}px`;
-        editor.style.top = `${topPx - 2}px`;
+        editor.style.left = `${rightEdge - colW}px`;
+        editor.style.top = `${lockedScreenRect.top - 2}px`;
         editor.style.width = `${colW}px`;
         editor.style.minWidth = `${colW}px`;
         editor.style.height = `${colH}px`;
         editor.style.minHeight = `${colH}px`;
         editor.style.letterSpacing = `${compensatedVerticalSpacing}px`;
       } else {
-        const boxW = Math.max(scaledFs * 1.5, ((useInitialRealRect && realWidth !== null) ? Math.round(realWidth) : Math.round(bbox.width * s.zoom)) + 12);
-        const boxH = Math.max(scaledFs * 1.25, ((useInitialRealRect && realHeight !== null) ? Math.round(realHeight) : Math.round(bbox.height * s.zoom)) + 6);
+        const boxW = Math.max(scaledFs * 1.5, Math.round(px.width) + 12);
+        const boxH = Math.max(scaledFs * 1.25, Math.round(px.height) + 6);
 
-        editor.style.left = `${leftPx - 2}px`;
-        editor.style.top = `${topPx - 2}px`;
+        editor.style.left = `${lockedScreenRect.left - 2}px`;
+        editor.style.top = `${lockedScreenRect.top - 2}px`;
         editor.style.width = `${boxW}px`;
         editor.style.minWidth = `${boxW}px`;
         editor.style.height = `${boxH}px`;
         editor.style.minHeight = `${boxH}px`;
-        editor.style.letterSpacing = `${ls * s.zoom}px`;
+        editor.style.letterSpacing = `${ls * px.scale}px`;
       }
 
       editor.style.fontSize = `${scaledFs}px`;
@@ -262,9 +263,10 @@ startInlineTextEdit(textObj) {
     };
 
     editor.style.cssText = `
-      position: absolute;
-      box-sizing: border-box;
-      display: block;
+      position: absolute !important;
+      transform: none !important;
+      box-sizing: border-box !important;
+      display: block !important;
       font-family: ${textObj.fontFamily || "'Noto Sans TC', sans-serif"};
       font-weight: ${textObj.fontWeight || '400'};
       writing-mode: ${isVertical ? 'vertical-rl' : 'horizontal-tb'};
@@ -274,12 +276,12 @@ startInlineTextEdit(textObj) {
       text-align: ${isVertical ? 'start' : (textObj.textAnchor === 'middle' ? 'center' : (textObj.textAnchor === 'end' ? 'right' : 'left'))};
       color: ${textObj.fill && textObj.fill !== 'none' ? textObj.fill : '#111111'};
       caret-color: #2680eb;
-      background: transparent;
-      border: 1.5px dashed #2680eb;
+      background: transparent !important;
+      border: 1.5px dashed #2680eb !important;
       border-radius: 2px;
-      padding: 2px 3px;
-      margin: 0;
-      outline: none;
+      padding: 0 2px !important;
+      margin: 0 !important;
+      outline: none !important;
       z-index: 9999;
       cursor: text;
       user-select: text !important;
@@ -349,187 +351,6 @@ startInlineTextEdit(textObj) {
       if (inpContent) inpContent.value = val;
       if (this.vs.modules.tools) this.vs.modules.tools.renderOverlays();
       updateEditorGeometry(false);
-    });
-
-    editor.addEventListener('paste', (e) => {
-      e.preventDefault();
-      const plain = (e.clipboardData || window.clipboardData).getData('text/plain');
-      document.execCommand('insertText', false, plain);
-    });
-
-    editor.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.isComposing || e.keyCode === 229) return;
-
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        clearTimeout(outsideTimer);
-        commit(false);
-        return;
-      }
-
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        if (e.altKey) {
-          document.execCommand('insertText', false, '\n');
-        } else {
-          clearTimeout(outsideTimer);
-          commit(true);
-        }
-      }
-    });
-
-    editor.addEventListener('mousedown', (e) => e.stopPropagation());
-    editor.addEventListener('mousemove', (e) => e.stopPropagation());
-    editor.addEventListener('mouseup', (e) => e.stopPropagation());
-    editor.addEventListener('dblclick', (e) => e.stopPropagation());
-
-    this.activeInlineEditor = { textId: textObj.id, commit };
-  },
-
-    const vpRect = viewport.getBoundingClientRect();
-    const svgRect = svg.getBoundingClientRect();
-    const offsetX = svgRect.left - vpRect.left;
-    const offsetY = svgRect.top - vpRect.top;
-
-    const origText = (textObj.text !== undefined && textObj.text !== null) ? String(textObj.text) : '';
-    const isVertical = textObj.writingMode === 'vertical-rl';
-
-    const editor = document.createElement('div');
-    editor.className = 'vs-inline-text-editor';
-    editor.setAttribute('contenteditable', 'true');
-    editor.setAttribute('spellcheck', 'false');
-    editor.innerText = origText;
-
-    const updateEditorGeometry = () => {
-      const bbox = this.vs.getShapeBBox(textObj);
-      const fs = textObj.fontSize || 32;
-      const ls = textObj.letterSpacing || 0;
-      const lh = Math.max(1.0, textObj.lineHeight || 1.25);
-      const scaledFs = Math.max(12, fs * s.zoom);
-
-      const leftPx = offsetX + s.panX + bbox.x * s.zoom;
-      const topPx = offsetY + s.panY + bbox.y * s.zoom;
-
-      if (isVertical) {
-        // 補償垂直字距為 (0.12 * fs + ls) * zoom，使編輯層字元垂直步距與 SVG 的 1.12*fs + ls 一致、不擠壓重疊
-        const compensatedVerticalSpacing = Math.max(0, (0.12 * fs + ls) * s.zoom);
-        const colW = Math.round(bbox.width * s.zoom) + 8;
-        const colH = Math.max(scaledFs * 2, Math.round(bbox.height * s.zoom) + 8);
-        const rightEdgePx = offsetX + s.panX + (bbox.x + bbox.width) * s.zoom + 4;
-
-        editor.style.left = `${rightEdgePx - colW}px`;
-        editor.style.top = `${topPx - 2}px`;
-        editor.style.width = `${colW}px`;
-        editor.style.minWidth = `${colW}px`;
-        editor.style.height = `${colH}px`;
-        editor.style.minHeight = `${colH}px`;
-        editor.style.letterSpacing = `${compensatedVerticalSpacing}px`;
-      } else {
-        const boxW = Math.max(scaledFs * 1.5, Math.round(bbox.width * s.zoom) + 12);
-        const boxH = Math.max(scaledFs * 1.25, Math.round(bbox.height * s.zoom) + 6);
-
-        editor.style.left = `${leftPx - 2}px`;
-        editor.style.top = `${topPx - 2}px`;
-        editor.style.width = `${boxW}px`;
-        editor.style.minWidth = `${boxW}px`;
-        editor.style.height = `${boxH}px`;
-        editor.style.minHeight = `${boxH}px`;
-        editor.style.letterSpacing = `${ls * s.zoom}px`;
-      }
-
-      editor.style.fontSize = `${scaledFs}px`;
-      editor.style.lineHeight = `${lh}`;
-    };
-
-    editor.style.cssText = `
-      position: absolute;
-      box-sizing: border-box;
-      display: block;
-      font-family: ${textObj.fontFamily || "'Noto Sans TC', sans-serif"};
-      font-weight: ${textObj.fontWeight || '400'};
-      writing-mode: ${isVertical ? 'vertical-rl' : 'horizontal-tb'};
-      -webkit-writing-mode: ${isVertical ? 'vertical-rl' : 'horizontal-tb'};
-      text-orientation: upright;
-      -webkit-text-orientation: upright;
-      text-align: ${isVertical ? 'start' : (textObj.textAnchor === 'middle' ? 'center' : (textObj.textAnchor === 'end' ? 'right' : 'left'))};
-      color: ${textObj.fill && textObj.fill !== 'none' ? textObj.fill : '#111111'};
-      caret-color: #2680eb;
-      background: transparent;
-      border: 1.5px dashed #2680eb;
-      border-radius: 2px;
-      padding: 2px 3px;
-      margin: 0;
-      outline: none;
-      z-index: 9999;
-      cursor: text;
-      user-select: text !important;
-      -webkit-user-select: text !important;
-      white-space: pre;
-      overflow: visible;
-    `;
-
-    updateEditorGeometry();
-    viewport.appendChild(editor);
-
-    editor.focus();
-    try {
-      const range = document.createRange();
-      range.selectNodeContents(editor);
-      range.collapse(false);
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
-    } catch (_) {}
-
-    const readPlainText = () => {
-      return editor.innerText.replace(/\r\n/g, '\n').replace(/\n$/, '');
-    };
-
-    let isFinishing = false;
-    const commit = (saveChanges) => {
-      if (isFinishing || !this.activeInlineEditor) return;
-      isFinishing = true;
-      this.activeInlineEditor = null;
-      document.removeEventListener('mousedown', onOutsideMouseDown, true);
-
-      if (saveChanges) {
-        const currentVal = readPlainText();
-        const finalVal = currentVal === '' ? origText : currentVal;
-        textObj.text = finalVal;
-        textObj.name = `文字: ${finalVal.replace(/\r?\n/g, ' ').slice(0, 12)}`;
-        const inpContent = document.getElementById('inpTextContent');
-        if (inpContent) inpContent.value = finalVal;
-        if (finalVal !== origText) {
-          this.vs.pushHistory();
-        }
-      } else {
-        textObj.text = origText;
-      }
-
-      editor.remove();
-      this.cleanupStaleInlineEditors();
-      this.vs.renderAll();
-    };
-
-    const onOutsideMouseDown = (e) => {
-      if (e.target === editor || editor.contains(e.target)) return;
-      commit(true);
-    };
-    const outsideTimer = setTimeout(() => {
-      if (this.activeInlineEditor && this.activeInlineEditor.textId === textObj.id) {
-        document.addEventListener('mousedown', onOutsideMouseDown, true);
-      }
-    }, 60);
-
-    editor.addEventListener('input', () => {
-      const val = readPlainText();
-      textObj.text = val;
-      textObj.name = `文字: ${val.replace(/\r?\n/g, ' ').slice(0, 12)}`;
-      const inpContent = document.getElementById('inpTextContent');
-      if (inpContent) inpContent.value = val;
-      if (this.vs.modules.tools) this.vs.modules.tools.renderOverlays();
-      updateEditorGeometry();
     });
 
     editor.addEventListener('paste', (e) => {

@@ -251,7 +251,8 @@ window.VS = {
         const rowStepY = fs * 1.12 + ls;
         const maxChars = Math.max(1, ...lines.map(l => Array.from(l).length));
         const totalW = Math.max(fs * 1.2, lines.length * colStepX);
-        const totalH = Math.max(24, maxChars * rowStepY);
+        // 最後一個字元只需佔 1 倍字高，不再多加額外尾巴高度，確保藍框緊貼字底
+        const totalH = Math.max(fs * 1.15, (maxChars - 1) * rowStepY + fs * 1.05);
         return {
           x: (s.x || 0) - (lines.length - 1) * colStepX - fs * 0.6,
           y: (s.y || 0),
@@ -471,7 +472,11 @@ window.VS = {
       const tx = Number.isFinite(s.x) ? s.x : 0;
       const ty = Number.isFinite(s.y) ? s.y : 0;
 
-      el.style.cssText = 'position:static !important; transform:none !important; user-select:none; cursor:text;';
+      const isCurrentlyEditing = this.modules.typography &&
+        this.modules.typography.activeInlineEditor &&
+        this.modules.typography.activeInlineEditor.textId === s.id;
+
+      el.style.cssText = `position:static !important; transform:none !important; user-select:none; cursor:text; visibility:${isCurrentlyEditing ? 'hidden' : 'visible'};`;
       el.setAttribute('font-size', fs);
       el.setAttribute('font-weight', s.fontWeight || '400');
       el.setAttribute('font-family', s.fontFamily || "'Noto Sans TC', sans-serif");

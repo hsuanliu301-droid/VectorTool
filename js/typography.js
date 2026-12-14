@@ -1,10 +1,11 @@
-// ===== 專業文字排版、路徑文字、建立外框與多源字體庫模組 (typography.js) =====
+// ===== 專業文字排版、畫布原地編輯、路徑文字、建立外框與多源字體庫模組 (typography.js) =====
 window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {}, // { fontName: ArrayBuffer } 供 opentype.js 轉外框使用
   localFontObjects: {},  // { fontKey: FontData } 暫存本機字體控制代碼以按需載入 Blob
   previewOriginalFont: null,
   lastPreviewValue: null,
+  activeInlineEditor: null,
 
   // IndexedDB 永久字體庫設定
   FONT_DB_NAME: 'VectorStudioFontsDB',
@@ -150,7 +151,7 @@ window.VS.modules.typography = {
     }
   ],
 
-  dynamicFontItems: [], // 存放「自訂匯入 (IndexedDB)」與「讀取本機字體」的項目
+  dynamicFontItems: [],
 
   init(vs) {
     this.vs = vs;
@@ -165,6 +166,109 @@ window.VS.modules.typography = {
     }
 
     this.restoreSavedCustomFonts().catch(err => console.warn('還原字體庫略過:', err));
+  },
+
+  // ===== 畫布上雙擊文字物件原地直接編輯 =====
+  startInlineTextEdit(textObj) {
+    if (!textObj || textObj.type !== 'text' || textObj.locked) return;
+    this.closeInlineTextEdit(true);
+
+    const s = this.vs.state;
+    const viewport = this.vs.dom.viewport;
+    if (!viewport) return;
+
+    s.selectedIds = [textObj.id];
+    this.vs.renderAll();
+
+    const bbox = this.vs.getShapeBBox(textObj);
+    const screenX = s.panX + bbox.x * s.zoom;
+    const screenY = s.panY + bbox.y * s.zoom;
+    const screenW = Math.max(140, bbox.width * s.zoom + 48);
+    const screenH = Math.max(36, bbox.height * s.zoom + 16);
+    const scaledFontSize = Math.max(12, Math.round((textObj.fontSize || 32) * s.zoom));
+
+    const origText = textObj.text || '';
+    const textarea = document.createElement('textarea');
+    textarea.value = origText;
+    textarea.spellcheck = false;
+    textarea.style.cssText = `
+      position: absolute;
+      left: ${Math.max(4, screenX - 4)}px;
+      top: ${Math.max(4, screenY - 4)}px;
+      min-width: ${screenW}px;
+      min-height: ${screenH}px;
+      font-family: ${textObj.fontFamily || "'Noto Sans TC', sans-serif"};
+      font-size: ${scaledFontSize}px;
+      font-weight: ${textObj.fontWeight || '400'};
+      letter-spacing: ${(textObj.letterSpacing || 0) * s.zoom}px;
+      line-height: 1.15;
+      color: ${textObj.fill && textObj.fill !== 'none' ? textObj.fill : '#111111'};
+      background: rgba(255, 255, 255, 0.92);
+      border: 2px solid #2680eb;
+      border-radius: 4px;
+      padding: 4px 6px;
+      margin: 0;
+      outline: none;
+      resize: both;
+      z-index: 500;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+      user-select: text;
+      -webkit-user-select: text;
+    `;
+
+    viewport.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+
+    const commit = (saveChanges) => {
+      if (!this.activeInlineEditor) return;
+      this.activeInlineEditor = null;
+      if (saveChanges) {
+        const finalVal = textarea.value.trim() === '' ? origText : textarea.value;
+        textObj.text = finalVal;
+        textObj.name = `文字: ${finalVal.slice(0, 10)}`;
+        const inpContent = document.getElementById('inpTextContent');
+        if (inpContent) inpContent.value = finalVal;
+        if (finalVal !== origText) {
+          this.vs.pushHistory();
+        }
+      } else {
+        textObj.text = origText;
+      }
+      textarea.remove();
+      this.vs.renderAll();
+    };
+
+    textarea.addEventListener('input', () => {
+      textObj.text = textarea.value || ' ';
+      textObj.name = `文字: ${textarea.value.slice(0, 10)}`;
+      const inpContent = document.getElementById('inpTextContent');
+      if (inpContent) inpContent.value = textarea.value;
+      this.vs.renderArtwork();
+      if (this.vs.modules.tools) this.vs.modules.tools.renderOverlays();
+    });
+
+    textarea.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        commit(false);
+      } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || !e.shiftKey)) {
+        e.preventDefault();
+        commit(true);
+      }
+    });
+
+    textarea.addEventListener('mousedown', (e) => e.stopPropagation());
+    textarea.addEventListener('blur', () => commit(true));
+
+    this.activeInlineEditor = { commit };
+  },
+
+  closeInlineTextEdit(saveChanges = true) {
+    if (this.activeInlineEditor) {
+      this.activeInlineEditor.commit(saveChanges);
+    }
   },
 
   // ===== IndexedDB 永久字體庫操作 =====
@@ -279,7 +383,6 @@ window.VS.modules.typography = {
     }
   },
 
-  // ===== 觸發單一字體列的即時預覽 =====
   async previewFontRow(row) {
     const listEl = document.getElementById('fontDropdownList');
     if (!row || !listEl) return;
@@ -294,7 +397,6 @@ window.VS.modules.typography = {
     await this.ensureFontReady(val);
   },
 
-  // ===== 渲染自訂字體下拉選單 =====
   renderFontDropdown() {
     const listEl = document.getElementById('fontDropdownList');
     const customItems = this.dynamicFontItems.filter(i => i.isCustom);
@@ -467,7 +569,6 @@ window.VS.modules.typography = {
     this.ensureFontReady(fontCssValue);
   },
 
-  // ===== 按需解析出與畫面完全一致的實體字型 ArrayBuffer =====
   async resolveFontBufferForOutline(fontCssValue) {
     const cleanName = (fontCssValue || '').replace(/['"]/g, '').split(',')[0].trim();
 
@@ -538,15 +639,35 @@ window.VS.modules.typography = {
   createTextAt(pt, hitPathId = null) {
     const s = this.vs.state;
     const hitShape = hitPathId ? s.shapes.find(item => item.id === hitPathId) : null;
+
+    // 若點擊到既有的文字物件，直接進入畫布原地編輯模式
+    if (hitShape && hitShape.type === 'text') {
+      this.startInlineTextEdit(hitShape);
+      return;
+    }
+
     const isValidPath = hitShape && ['path', 'rect', 'ellipse', 'star', 'line'].includes(hitShape.type);
 
     if (isValidPath && this.vs.modules.tools) {
       this.vs.modules.tools.convertShapeToPath(hitShape);
     }
 
-    const txt = prompt(isValidPath ? '輸入沿著路徑排列的文字：' : '請輸入文字內容：', 'Vector Studio 設計');
-    if (!txt || !txt.trim()) return;
+    if (isValidPath) {
+      const txt = prompt('輸入沿著路徑排列的文字：', 'Vector Studio 設計');
+      if (!txt || !txt.trim()) return;
+      this.insertNewTextObject(pt, txt, hitShape.id);
+      return;
+    }
 
+    // 一般點擊畫布建立文字：直接產生預設文字並開啟原地輸入框，不用再跳出 browser prompt
+    const created = this.insertNewTextObject(pt, 'Vector Studio 設計', null);
+    if (created) {
+      this.startInlineTextEdit(created);
+    }
+  },
+
+  insertNewTextObject(pt, txt, pathRefId = null) {
+    const s = this.vs.state;
     const selEl = document.getElementById('selFontFamily');
     const fontFam = (selEl && selEl.value) ? selEl.value : "'Noto Sans TC', sans-serif";
     this.ensureFontReady(fontFam);
@@ -566,8 +687,8 @@ window.VS.modules.typography = {
       fontWeight: document.getElementById('selFontWeight')?.value || '400',
       letterSpacing: parseFloat(document.getElementById('inpLetterSpacing')?.value) || 0,
       textAnchor: 'start',
-      writingMode: isValidPath ? 'horizontal-tb' : writingMode,
-      pathRefId: isValidPath ? hitShape.id : null,
+      writingMode: pathRefId ? 'horizontal-tb' : writingMode,
+      pathRefId: pathRefId,
       pathOffset: 0,
       fill: s.currentFill === 'none' ? '#000000' : s.currentFill,
       stroke: 'none',
@@ -582,6 +703,7 @@ window.VS.modules.typography = {
     this.vs.renderAll();
 
     document.querySelector('[data-tab="typography"]')?.click();
+    return newText;
   },
 
   bindSelectedTextToPath() {
@@ -620,7 +742,7 @@ window.VS.modules.typography = {
            (inner.y + inner.height) < (outer.y + outer.height - 0.5);
   },
 
-  // 文字建立外框 (Ctrl + Shift + O) — 每個字元轉為獨立、可直接用 V 單選調大小、用 A 拉節點的標準貝茲路徑
+  // 文字建立外框 (Ctrl + Shift + O)
   async convertTextToOutlines() {
     const s = this.vs.state;
     const textObjs = s.shapes.filter(item => s.selectedIds.includes(item.id) && item.type === 'text');
@@ -692,13 +814,12 @@ window.VS.modules.typography = {
         const subPaths = this.opentypeCommandsToSubPaths(path.commands);
         if (subPaths.length === 0) return;
 
-        // 篩選有效輪廓並依面積由大到小排序，將孔洞綁入對應外框的 subPaths 中（evenodd 自動鏤空且保留所有錨點）
         const contours = subPaths
           .filter(pts => pts && pts.length >= 2)
           .map(pts => ({ pts, box: this.getPtsBBox(pts), used: false }))
           .sort((a, b) => b.box.area - a.box.area);
 
-        const finalPieces = []; // 每項為 { subPaths: [outerPts, ...holePtsList] }
+        const finalPieces = [];
 
         for (let i = 0; i < contours.length; i++) {
           if (contours[i].used) continue;
@@ -715,7 +836,6 @@ window.VS.modules.typography = {
           finalPieces.push({ subPaths: piecePaths });
         }
 
-        // 同一字元的多個獨立筆畫綁成一個小群組，方便整體拖曳或按 Ctrl+Shift+G 解散；不同字元之間完全獨立！
         const charSubGroupId = finalPieces.length > 1 ? this.vs.genId('chargrp') : null;
 
         finalPieces.forEach((piece, subIdx) => {
@@ -751,7 +871,6 @@ window.VS.modules.typography = {
     }
 
     if (newlyCreatedIds.length > 0) {
-      // 預設選取第一個字的筆畫群組，讓使用者清楚看到每個字都已獨立拆分
       const firstShape = s.shapes.find(item => item.id === newlyCreatedIds[0]);
       if (firstShape && firstShape.groupId) {
         s.selectedIds = s.shapes.filter(item => item.groupId === firstShape.groupId).map(item => item.id);
@@ -763,7 +882,6 @@ window.VS.modules.typography = {
     }
   },
 
-  // 將 opentype.js 指令 (M / L / C / Q / Z) 轉換為與鋼筆工具完全相同的標準貝茲錨點陣列
   opentypeCommandsToSubPaths(commands) {
     const subPaths = [];
     let current = [];
@@ -830,7 +948,6 @@ window.VS.modules.typography = {
     return subPaths;
   },
 
-  // 讀取電腦本地已安裝字體
   async loadLocalSystemFonts() {
     if (!('queryLocalFonts' in window)) {
       alert('您目前的瀏覽器不支援直接讀取本機系統字體清單（建議使用最新版 Chrome 或 Edge），或請直接點擊右側「+ 匯入字型檔」載入電腦裡的 .ttf / .otf 檔案！');
@@ -867,7 +984,6 @@ window.VS.modules.typography = {
     }
   },
 
-  // 匯入自訂字型檔 (.ttf / .otf / .woff) 並雙軌驗證 + 寫入 IndexedDB 永久保存
   importCustomFontFile(file) {
     const reader = new FileReader();
     reader.onload = async (ev) => {

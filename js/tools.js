@@ -729,7 +729,6 @@ window.VS.modules.tools = {
     }
   },
 
-  // 輔助判斷：從滑鼠目標或畫布座標找出點擊到的文字物件
   findTextShapeAt(targetEl, pt) {
     const s = this.vs.state;
     const hitId = this.findTopShapeAt(targetEl);
@@ -740,7 +739,7 @@ window.VS.modules.tools = {
     return [...s.shapes].reverse().find(item => {
       if (item.type !== 'text' || !item.visible || item.locked) return false;
       const b = this.vs.getShapeBBox(item);
-      return pt.x >= b.x - 6 && pt.x <= b.x + b.width + 6 && pt.y >= b.y - 6 && pt.y <= b.y + b.height + 6;
+      return pt.x >= b.x - 8 && pt.x <= b.x + b.width + 8 && pt.y >= b.y - 8 && pt.y <= b.y + b.height + 8;
     }) || null;
   },
 
@@ -748,13 +747,16 @@ window.VS.modules.tools = {
     const svg = this.vs.dom.svg;
     const s = this.vs.state;
 
-    // 原生雙擊備援監聽
-    svg.addEventListener('dblclick', (e) => {
+    // 在 window 層級攔截畫布容器的 dblclick，依座標包圍盒判定，不受 DOM 重繪銷毀影響
+    window.addEventListener('dblclick', (e) => {
+      if (!svg || !svg.contains(e.target)) return;
       const pt = this.vs.screenToCanvas(e.clientX, e.clientY);
       const textObj = this.findTextShapeAt(e.target, pt);
-      if (textObj && !textObj.groupId && !textObj.clipGroupId) {
+      if (textObj && (!textObj.groupId && !textObj.clipGroupId || s.isolatedGroupId)) {
         e.preventDefault();
         e.stopPropagation();
+        this.dragSession = null;
+        this.lastTextClickInfo = { id: null, time: 0 };
         if (this.vs.modules.typography) {
           this.vs.modules.typography.startInlineTextEdit(textObj);
         }
@@ -766,13 +768,11 @@ window.VS.modules.tools = {
         const shape = s.shapes.find(item => item.id === hitId);
         if (shape && (shape.groupId || shape.clipGroupId) && !s.isolatedGroupId) {
           this.vs.enterIsolation(shape.groupId || shape.clipGroupId);
-        } else if (shape && shape.type === 'text' && this.vs.modules.typography) {
-          this.vs.modules.typography.startInlineTextEdit(shape);
         }
       } else if (s.isolatedGroupId) {
         this.vs.exitIsolation();
       }
-    });
+    }, true);
 
     svg.addEventListener('mousedown', (e) => {
       if (e.button !== 0 && e.button !== 1) return;
@@ -1090,13 +1090,13 @@ window.VS.modules.tools = {
           const hitShape = s.shapes.find(item => item.id === hitId);
           if (!hitShape || hitShape.locked) return;
 
-          // 抗 DOM 重繪雙擊偵測：若在 400ms 內連續兩次點中同一個文字物件，直接進入編輯游標模式
+          // 抗 DOM 重繪雙擊偵測：550ms 內連續兩次點擊同一個文字物件，直接進入編輯模式並阻斷後方重繪
           const now = Date.now();
           if (hitShape.type === 'text' && !e.shiftKey && !e.altKey) {
-            if (this.lastTextClickInfo.id === hitShape.id && (now - this.lastTextClickInfo.time) < 400) {
+            if (this.lastTextClickInfo.id === hitShape.id && (now - this.lastTextClickInfo.time) < 550) {
               this.lastTextClickInfo = { id: null, time: 0 };
               this.dragSession = null;
-              if (!hitShape.groupId && !hitShape.clipGroupId || s.isolatedGroupId) {
+              if ((!hitShape.groupId && !hitShape.clipGroupId) || s.isolatedGroupId) {
                 if (this.vs.modules.typography) {
                   this.vs.modules.typography.startInlineTextEdit(hitShape);
                 }
@@ -1210,7 +1210,7 @@ window.VS.modules.tools = {
         const hitText = this.findTextShapeAt(e.target, pt);
         if (hitText) {
           const now = Date.now();
-          if (this.lastTextClickInfo.id === hitText.id && (now - this.lastTextClickInfo.time) < 400) {
+          if (this.lastTextClickInfo.id === hitText.id && (now - this.lastTextClickInfo.time) < 550) {
             this.lastTextClickInfo = { id: null, time: 0 };
             this.vs.modules.typography.startInlineTextEdit(hitText);
             return;
@@ -1381,7 +1381,6 @@ window.VS.modules.tools = {
 
       if (ds.mode === 'move') {
         let dx = pt.x - ds.startPt.x, dy = pt.y - ds.startPt.y;
-        // 避免微手抖 2px 內誤觸移動
         if (!ds.moved && Math.hypot(dx, dy) < 2.5 / s.zoom) return;
 
         if (e.shiftKey) {

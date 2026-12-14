@@ -1,13 +1,28 @@
 // ===== 專業對齊、均分物件、關鍵物件與圖層順序模組 (align.js) =====
 window.VS.modules.align = {
   alignTo: 'artboard', // 'artboard' | 'selection' | 'key'
+  MM_TO_PX: 3.7795275591,
 
   init(vs) {
     this.vs = vs;
     this.bindEvents();
   },
 
-  // 取得目前作用中工作區域的真實座標與尺寸
+  // 切換對齊基準並同步右側面板按鈕亮燈狀態（供 Alt+點擊關鍵物件時自動呼叫）
+  setAlignTo(mode) {
+    this.alignTo = mode;
+    document.querySelectorAll('[data-alignto]').forEach(b => {
+      b.classList.toggle('active-mini', b.dataset.alignto === mode);
+    });
+  },
+
+  // 將使用者輸入的間距數值依據目前工作區域單位 (mm 或 px) 轉換為畫布像素
+  getSpacingInPx() {
+    const rawVal = parseFloat(document.getElementById('inpDistSpace')?.value) || 0;
+    const unit = this.vs.state.unit || 'px';
+    return unit === 'mm' ? rawVal * this.MM_TO_PX : rawVal;
+  },
+
   getTargetArtboardBounds() {
     const s = this.vs.state;
     if (typeof this.vs.getActiveArtboard === 'function') {
@@ -71,10 +86,10 @@ window.VS.modules.align = {
       .map(obj => ({ obj, bbox: this.vs.getShapeBBox(obj) }));
 
     if (items.length < 2) return;
-    const customSpace = parseFloat(document.getElementById('inpDistSpace')?.value) || 0;
+    const customSpacePx = this.getSpacingInPx();
     const hasKeyObject = this.alignTo === 'key' && s.keyObjectId && items.some(it => it.obj.id === s.keyObjectId);
 
-    // 1. 以兩端物件為基準，將中間所有物件水平等距排開（淨間距完全一致）
+    // 1. 以兩端物件為基準，將中間所有物件水平等距排開（淨間距完全一致，Y 座標不變）
     if (mode === 'equalGapH') {
       if (items.length < 3) {
         alert('「兩端自動等距」需選取至少 3 個物件（會固定最左與最右兩端物件，均分中間間距）！');
@@ -96,7 +111,7 @@ window.VS.modules.align = {
         cursorX += it.bbox.width + gap;
       }
     }
-    // 2. 以兩端物件為基準，將中間所有物件垂直等距排開（淨間距完全一致）
+    // 2. 以兩端物件為基準，將中間所有物件垂直等距排開（淨間距完全一致，X 座標不變）
     else if (mode === 'equalGapV') {
       if (items.length < 3) {
         alert('「兩端自動等距」需選取至少 3 個物件（會固定最上與最下兩端物件，均分中間間距）！');
@@ -118,27 +133,25 @@ window.VS.modules.align = {
         cursorY += it.bbox.height + gap;
       }
     }
-    // 3. 以指定間距數值水平排開（若指定關鍵物件則以關鍵物件位置不動向兩側排開，否則以最左側物件為基準）
+    // 3. 以指定間距數值（mm / px）水平等距排開（若選取橘色關鍵物件則以關鍵物件位置不動向兩側排開）
     else if (mode === 'spaceH') {
       items.sort((a, b) => a.bbox.x - b.bbox.x);
       if (hasKeyObject) {
         const keyIdx = items.findIndex(it => it.obj.id === s.keyObjectId);
-        // 向右側依序排開
-        let rightCursor = items[keyIdx].bbox.x + items[keyIdx].bbox.width + customSpace;
+        let rightCursor = items[keyIdx].bbox.x + items[keyIdx].bbox.width + customSpacePx;
         for (let i = keyIdx + 1; i < items.length; i++) {
           if (this.vs.modules.tools) {
             this.vs.modules.tools.translateShape(items[i].obj, rightCursor - items[i].bbox.x, 0);
           }
-          rightCursor += items[i].bbox.width + customSpace;
+          rightCursor += items[i].bbox.width + customSpacePx;
         }
-        // 向左側依序排開
-        let leftCursor = items[keyIdx].bbox.x - customSpace;
+        let leftCursor = items[keyIdx].bbox.x - customSpacePx;
         for (let i = keyIdx - 1; i >= 0; i--) {
           const targetX = leftCursor - items[i].bbox.width;
           if (this.vs.modules.tools) {
             this.vs.modules.tools.translateShape(items[i].obj, targetX - items[i].bbox.x, 0);
           }
-          leftCursor = targetX - customSpace;
+          leftCursor = targetX - customSpacePx;
         }
       } else {
         let cursorX = items[0].bbox.x;
@@ -146,29 +159,29 @@ window.VS.modules.align = {
           if (idx > 0 && this.vs.modules.tools) {
             this.vs.modules.tools.translateShape(it.obj, cursorX - it.bbox.x, 0);
           }
-          cursorX += it.bbox.width + customSpace;
+          cursorX += it.bbox.width + customSpacePx;
         });
       }
     }
-    // 4. 以指定間距數值垂直排開（若指定關鍵物件則以關鍵物件位置不動向上下排開，否則以最上方物件為基準）
+    // 4. 以指定間距數值（mm / px）垂直等距排開（若選取橘色關鍵物件則以關鍵物件位置不動向上下排開）
     else if (mode === 'spaceV') {
       items.sort((a, b) => a.bbox.y - b.bbox.y);
       if (hasKeyObject) {
         const keyIdx = items.findIndex(it => it.obj.id === s.keyObjectId);
-        let bottomCursor = items[keyIdx].bbox.y + items[keyIdx].bbox.height + customSpace;
+        let bottomCursor = items[keyIdx].bbox.y + items[keyIdx].bbox.height + customSpacePx;
         for (let i = keyIdx + 1; i < items.length; i++) {
           if (this.vs.modules.tools) {
             this.vs.modules.tools.translateShape(items[i].obj, 0, bottomCursor - items[i].bbox.y);
           }
-          bottomCursor += items[i].bbox.height + customSpace;
+          bottomCursor += items[i].bbox.height + customSpacePx;
         }
-        let topCursor = items[keyIdx].bbox.y - customSpace;
+        let topCursor = items[keyIdx].bbox.y - customSpacePx;
         for (let i = keyIdx - 1; i >= 0; i--) {
           const targetY = topCursor - items[i].bbox.height;
           if (this.vs.modules.tools) {
             this.vs.modules.tools.translateShape(items[i].obj, 0, targetY - items[i].bbox.y);
           }
-          topCursor = targetY - customSpace;
+          topCursor = targetY - customSpacePx;
         }
       } else {
         let cursorY = items[0].bbox.y;
@@ -176,7 +189,7 @@ window.VS.modules.align = {
           if (idx > 0 && this.vs.modules.tools) {
             this.vs.modules.tools.translateShape(it.obj, 0, cursorY - it.bbox.y);
           }
-          cursorY += it.bbox.height + customSpace;
+          cursorY += it.bbox.height + customSpacePx;
         });
       }
     }
@@ -247,11 +260,7 @@ window.VS.modules.align = {
       btn.addEventListener('click', () => this.distributeObjects(btn.dataset.dist));
     });
     document.querySelectorAll('[data-alignto]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        this.alignTo = btn.dataset.alignto;
-        document.querySelectorAll('[data-alignto]').forEach(b => b.classList.remove('active-mini'));
-        btn.classList.add('active-mini');
-      });
+      btn.addEventListener('click', () => this.setAlignTo(btn.dataset.alignto));
     });
 
     document.getElementById('btnBringFront')?.addEventListener('click', () => this.arrangeOrder('front'));

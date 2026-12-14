@@ -471,7 +471,6 @@ window.VS = {
       const tx = Number.isFinite(s.x) ? s.x : 0;
       const ty = Number.isFinite(s.y) ? s.y : 0;
 
-      // 徹底隔離 studio.css 可能對 text 元素施加的 position/transform/x/y 樣式干擾
       el.style.cssText = 'position:static !important; transform:none !important; user-select:none; cursor:text;';
       el.setAttribute('font-size', fs);
       el.setAttribute('font-weight', s.fontWeight || '400');
@@ -485,6 +484,7 @@ window.VS = {
         if (s.letterSpacing) el.setAttribute('letter-spacing', `${s.letterSpacing}px`);
         if (s.textAnchor) el.setAttribute('text-anchor', s.textAnchor);
         const tp = document.createElementNS('http://www.w3.org/2000/svg', 'textPath');
+        tp.dataset.id = s.id;
         tp.setAttribute('href', `#path_def_${s.pathRefId}`);
         tp.setAttribute('startOffset', `${s.pathOffset || 0}%`);
         tp.textContent = lines.join(' ');
@@ -500,6 +500,7 @@ window.VS = {
           const chars = Array.from(lineStr);
           chars.forEach((ch, rowIdx) => {
             const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+            tspan.dataset.id = s.id;
             tspan.style.cssText = 'position:static !important; transform:none !important;';
             tspan.setAttribute('x', colX);
             tspan.setAttribute('y', ty + fs * 0.85 + rowIdx * rowStepY);
@@ -515,6 +516,7 @@ window.VS = {
         const lineStepY = fs * lh;
         lines.forEach((lineStr, idx) => {
           const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+          tspan.dataset.id = s.id;
           tspan.style.cssText = 'position:static !important; transform:none !important;';
           tspan.setAttribute('x', tx);
           tspan.setAttribute('y', ty + idx * lineStepY);

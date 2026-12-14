@@ -1,4 +1,4 @@
-// ===== 專業文字排版、畫布原地編輯（比照 Illustrator 橫/直排原生游標、Alt+Enter 換行、Enter 退出）模組 (typography.js) =====
+// ===== 專業文字排版、畫布原地編輯（直排緊貼直條框、Alt+Enter 換欄/換行、Enter 退出）模組 (typography.js) =====
 window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {},
@@ -166,12 +166,11 @@ window.VS.modules.typography = {
     this.restoreSavedCustomFonts().catch(err => console.warn('還原字體庫略過:', err));
   },
 
-  // ===== 清除任何殘留的畫布內編輯器節點 =====
   cleanupStaleInlineEditors() {
     document.querySelectorAll('.vs-inline-text-editor').forEach(el => el.remove());
   },
 
-  // ===== 比照 Illustrator 的原地文字編輯器（維持直排/橫排原順序、Alt+Enter 換行、Enter 或點空白處退出） =====
+  // ===== 比照 Illustrator 的原地文字編輯器（緊貼原字長與直/橫排方向、Alt+Enter 換欄/換行、Enter 退出） =====
   startInlineTextEdit(textObj) {
     if (!textObj || textObj.type !== 'text' || textObj.locked) return;
     if (this.activeInlineEditor && this.activeInlineEditor.textId === textObj.id) return;
@@ -188,7 +187,7 @@ window.VS.modules.typography = {
     s.selectedIds = [textObj.id];
     this.vs.renderAll();
 
-    // 暫時隱藏底層 SVG 文字本體（藍色邊界框仍保留），避免重影
+    // 暫時隱藏底層 SVG 文字本體，避免重影
     const svgTextEl = this.vs.dom.artworkLayer.querySelector(`[data-id="${textObj.id}"]`);
     if (svgTextEl) svgTextEl.style.visibility = 'hidden';
 
@@ -212,22 +211,29 @@ window.VS.modules.typography = {
       const scaledLs = (textObj.letterSpacing || 0) * s.zoom;
       const lh = textObj.lineHeight || 1.25;
 
-      let leftPx = offsetX + s.panX + bbox.x * s.zoom;
-      let topPx = offsetY + s.panY + bbox.y * s.zoom;
+      const leftPx = offsetX + s.panX + bbox.x * s.zoom;
+      const topPx = offsetY + s.panY + bbox.y * s.zoom;
 
       if (isVertical) {
-        // 直排文字從右上往左下延伸，固定右側對齊 bbox 右緣，讓新增換行欄向左自然擴展
-        const rightEdgePx = offsetX + s.panX + (bbox.x + bbox.width) * s.zoom;
-        const minW = Math.max(scaledFs * 1.4, bbox.width * s.zoom + 8);
-        editor.style.left = `${rightEdgePx - minW}px`;
-        editor.style.top = `${topPx}px`;
-        editor.style.minWidth = `${minW}px`;
-        editor.style.minHeight = `${Math.max(scaledFs * 2, bbox.height * s.zoom + 12)}px`;
+        // 直排模式：嚴格鎖定欄寬與字高，呈現貼合字長的窄高直條框；按 Alt+Enter 多一欄時自動向左擴寬
+        const colW = Math.round(bbox.width * s.zoom) + 8;
+        const colH = Math.max(scaledFs * 2, Math.round(bbox.height * s.zoom) + 8);
+        const rightEdgePx = offsetX + s.panX + (bbox.x + bbox.width) * s.zoom + 4;
+        editor.style.left = `${rightEdgePx - colW}px`;
+        editor.style.top = `${topPx - 2}px`;
+        editor.style.width = `${colW}px`;
+        editor.style.minWidth = `${colW}px`;
+        editor.style.height = `${colH}px`;
+        editor.style.minHeight = `${colH}px`;
       } else {
-        editor.style.left = `${leftPx}px`;
-        editor.style.top = `${topPx}px`;
-        editor.style.minWidth = `${Math.max(scaledFs * 2, bbox.width * s.zoom + 16)}px`;
-        editor.style.minHeight = `${Math.max(scaledFs * 1.3, bbox.height * s.zoom + 8)}px`;
+        const boxW = Math.max(scaledFs * 1.5, Math.round(bbox.width * s.zoom) + 12);
+        const boxH = Math.max(scaledFs * 1.25, Math.round(bbox.height * s.zoom) + 6);
+        editor.style.left = `${leftPx - 2}px`;
+        editor.style.top = `${topPx - 2}px`;
+        editor.style.width = `${boxW}px`;
+        editor.style.minWidth = `${boxW}px`;
+        editor.style.height = `${boxH}px`;
+        editor.style.minHeight = `${boxH}px`;
       }
 
       editor.style.fontSize = `${scaledFs}px`;
@@ -238,17 +244,20 @@ window.VS.modules.typography = {
     editor.style.cssText = `
       position: absolute;
       box-sizing: border-box;
+      display: block;
       font-family: ${textObj.fontFamily || "'Noto Sans TC', sans-serif"};
       font-weight: ${textObj.fontWeight || '400'};
       writing-mode: ${isVertical ? 'vertical-rl' : 'horizontal-tb'};
+      -webkit-writing-mode: ${isVertical ? 'vertical-rl' : 'horizontal-tb'};
       text-orientation: upright;
+      -webkit-text-orientation: upright;
       text-align: ${isVertical ? 'start' : (textObj.textAnchor === 'middle' ? 'center' : (textObj.textAnchor === 'end' ? 'right' : 'left'))};
       color: ${textObj.fill && textObj.fill !== 'none' ? textObj.fill : '#111111'};
       caret-color: #2680eb;
       background: transparent;
       border: 1.5px dashed #2680eb;
       border-radius: 2px;
-      padding: 2px 4px;
+      padding: 2px 3px;
       margin: 0;
       outline: none;
       z-index: 9999;
@@ -256,12 +265,13 @@ window.VS.modules.typography = {
       user-select: text !important;
       -webkit-user-select: text !important;
       white-space: pre;
+      overflow: visible;
     `;
 
     updateEditorGeometry();
     viewport.appendChild(editor);
 
-    // 聚焦並把游標移到文字最尾端（不強制全選，方便滑鼠拖曳反白或點擊任意字元前後加字）
+    // 聚焦並把游標移到文字最尾端，方便拖曳反白或點擊任意字元前後插字
     editor.focus();
     try {
       const range = document.createRange();
@@ -273,7 +283,6 @@ window.VS.modules.typography = {
     } catch (_) {}
 
     const readPlainText = () => {
-      // 將 contenteditable 的換行正規化為 \n
       return editor.innerText.replace(/\r\n/g, '\n').replace(/\n$/, '');
     };
 
@@ -303,7 +312,6 @@ window.VS.modules.typography = {
       this.vs.renderAll();
     };
 
-    // 點擊文字框外部空白處時自動完成並退出編輯
     const onOutsideMouseDown = (e) => {
       if (e.target === editor || editor.contains(e.target)) return;
       commit(true);
@@ -324,7 +332,6 @@ window.VS.modules.typography = {
       updateEditorGeometry();
     });
 
-    // 貼上純文字時去除富文本 HTML 格式
     editor.addEventListener('paste', (e) => {
       e.preventDefault();
       const plain = (e.clipboardData || window.clipboardData).getData('text/plain');
@@ -333,7 +340,6 @@ window.VS.modules.typography = {
 
     editor.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      // 避免中文輸入法選字按 Enter 時誤觸退出
       if (e.isComposing || e.keyCode === 229) return;
 
       if (e.key === 'Escape') {
@@ -346,7 +352,7 @@ window.VS.modules.typography = {
       if (e.key === 'Enter') {
         e.preventDefault();
         if (e.altKey) {
-          // Alt + Enter：在游標位置插入換行
+          // Alt + Enter：插入換行（直排時多一欄，橫排時多一行）
           document.execCommand('insertText', false, '\n');
         } else {
           // 單獨按 Enter：完成編輯並退出
@@ -356,7 +362,6 @@ window.VS.modules.typography = {
       }
     });
 
-    // 放行框內所有滑鼠點擊、拖曳反白與游標定位，僅阻止冒泡到畫布拖曳
     editor.addEventListener('mousedown', (e) => e.stopPropagation());
     editor.addEventListener('mousemove', (e) => e.stopPropagation());
     editor.addEventListener('mouseup', (e) => e.stopPropagation());

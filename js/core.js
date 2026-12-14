@@ -240,8 +240,12 @@ window.VS = {
       return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
     }
     if (s.type === 'text') {
-      // 優先讀取畫布上已渲染 SVG <text> 的真實幾何邊界，消除不同字體 baseline 與寬度誤差
-      if (this.dom && this.dom.artworkLayer) {
+      const isEditingThis = this.modules.typography &&
+        this.modules.typography.activeInlineEditor &&
+        this.modules.typography.activeInlineEditor.textId === s.id;
+
+      // 非編輯狀態時優先讀取畫布上已渲染 SVG <text> 的真實幾何邊界
+      if (!isEditingThis && this.dom && this.dom.artworkLayer) {
         const renderedEl = this.dom.artworkLayer.querySelector(`text[data-id="${s.id}"]`);
         if (renderedEl && typeof renderedEl.getBBox === 'function') {
           try {
@@ -488,11 +492,17 @@ window.VS = {
         this.modules.typography.activeInlineEditor &&
         this.modules.typography.activeInlineEditor.textId === s.id;
 
-      el.style.cssText = `position:static !important; transform:none !important; user-select:none; cursor:text; visibility:${isCurrentlyEditing ? 'hidden' : 'visible'};`;
+      if (isCurrentlyEditing) {
+        el.setAttribute('display', 'none');
+        el.style.cssText = 'display:none !important; visibility:hidden !important; opacity:0 !important; pointer-events:none !important;';
+      } else {
+        el.style.cssText = 'position:static !important; transform:none !important; user-select:none; cursor:text;';
+      }
+
       el.setAttribute('font-size', fs);
       el.setAttribute('font-weight', s.fontWeight || '400');
       el.setAttribute('font-family', s.fontFamily || "'Noto Sans TC', sans-serif");
-      el.setAttribute('pointer-events', 'all');
+      el.setAttribute('pointer-events', isCurrentlyEditing ? 'none' : 'all');
 
       const rawText = (s.text !== undefined && s.text !== null) ? String(s.text) : '輸入文字';
       const lines = rawText.split(/\r?\n/);
@@ -518,7 +528,12 @@ window.VS = {
           chars.forEach((ch, rowIdx) => {
             const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
             tspan.dataset.id = s.id;
-            tspan.style.cssText = 'position:static !important; transform:none !important;';
+            if (isCurrentlyEditing) {
+              tspan.setAttribute('display', 'none');
+              tspan.style.cssText = 'display:none !important; visibility:hidden !important; opacity:0 !important;';
+            } else {
+              tspan.style.cssText = 'position:static !important; transform:none !important;';
+            }
             tspan.setAttribute('x', colX);
             tspan.setAttribute('y', ty + fs * 0.85 + rowIdx * rowStepY);
             tspan.textContent = ch;
@@ -534,7 +549,12 @@ window.VS = {
         lines.forEach((lineStr, idx) => {
           const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
           tspan.dataset.id = s.id;
-          tspan.style.cssText = 'position:static !important; transform:none !important;';
+          if (isCurrentlyEditing) {
+            tspan.setAttribute('display', 'none');
+            tspan.style.cssText = 'display:none !important; visibility:hidden !important; opacity:0 !important;';
+          } else {
+            tspan.style.cssText = 'position:static !important; transform:none !important;';
+          }
           tspan.setAttribute('x', tx);
           tspan.setAttribute('y', ty + idx * lineStepY);
           tspan.textContent = lineStr === '' ? '\u200B' : lineStr;
@@ -565,7 +585,11 @@ window.VS = {
         el.setAttribute('stroke-linejoin', 'round');
         if (s.dashed) el.setAttribute('stroke-dasharray', `${(s.strokeWidth || 2) * 3} ${(s.strokeWidth || 2) * 2}`);
       }
-      const baseOp = s.opacity ?? 1;
+      const isEditingText = s.type === 'text' &&
+        this.modules.typography &&
+        this.modules.typography.activeInlineEditor &&
+        this.modules.typography.activeInlineEditor.textId === s.id;
+      const baseOp = isEditingText ? 0 : (s.opacity ?? 1);
       const isoDim = (this.state.isolatedGroupId && s.groupId !== this.state.isolatedGroupId && s.clipGroupId !== this.state.isolatedGroupId) ? 0.22 : 1;
       el.setAttribute('opacity', baseOp * isoDim);
     }

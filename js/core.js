@@ -194,6 +194,19 @@ window.VS = {
     this.renderAll();
   },
 
+  // 計算單行文字視覺寬度（區分全形中文字與半形英數字）
+  measureLineVisualWidth(lineStr, fontSize, letterSpacing = 0) {
+    const chars = Array.from(lineStr || '');
+    if (chars.length === 0) return fontSize * 0.5;
+    let width = 0;
+    chars.forEach((ch, idx) => {
+      const isWide = /[^\x00-\xff]/.test(ch);
+      width += fontSize * (isWide ? 1.0 : 0.56);
+      if (idx < chars.length - 1) width += letterSpacing;
+    });
+    return Math.max(fontSize * 0.5, width);
+  },
+
   getShapeBBox(s) {
     if (['rect', 'ellipse', 'star', 'image'].includes(s.type)) {
       return { x: s.x, y: s.y, width: s.width, height: s.height };
@@ -226,13 +239,37 @@ window.VS = {
     if (s.type === 'text') {
       const fs = s.fontSize || 32;
       const ls = s.letterSpacing || 0;
-      const len = Array.from(s.text || '文字').length;
+      const lh = s.lineHeight || 1.25;
+      const rawText = (s.text !== undefined && s.text !== null) ? String(s.text) : '文字';
+      const lines = rawText.split(/\r?\n/);
+
       if (s.writingMode === 'vertical-rl') {
-        const h = Math.max(24, len * (fs * 1.12 + ls));
-        return { x: s.x - fs * 0.6, y: s.y, width: fs * 1.2, height: h };
+        const colStepX = fs * lh;
+        const rowStepY = fs * 1.12 + ls;
+        const maxChars = Math.max(1, ...lines.map(l => Array.from(l).length));
+        const totalW = Math.max(fs * 1.2, lines.length * colStepX);
+        const totalH = Math.max(24, maxChars * rowStepY);
+        return {
+          x: (s.x || 0) - (lines.length - 1) * colStepX - fs * 0.6,
+          y: (s.y || 0),
+          width: totalW,
+          height: totalH
+        };
       }
-      const w = Math.max(24, len * (fs * 0.65 + ls));
-      return { x: s.x, y: s.y - fs * 0.85, width: w, height: fs * 1.15 };
+
+      const maxLineW = Math.max(24, ...lines.map(l => this.measureLineVisualWidth(l, fs, ls)));
+      const lineStepY = fs * lh;
+      const totalH = fs * 1.15 + Math.max(0, lines.length - 1) * lineStepY;
+      let boxX = s.x || 0;
+      if (s.textAnchor === 'middle') boxX -= maxLineW / 2;
+      else if (s.textAnchor === 'end') boxX -= maxLineW;
+
+      return {
+        x: boxX,
+        y: (s.y || 0) - fs * 0.85,
+        width: maxLineW,
+        height: totalH
+      };
     }
     return { x: 0, y: 0, width: 0, height: 0 };
   },
@@ -295,7 +332,6 @@ window.VS = {
     return pts.join(' ');
   },
 
-  // ===== 渲染多個工作區域畫板 =====
   renderArtboards() {
     const layer = this.dom.artboardsLayer;
     if (!layer) return;
@@ -427,9 +463,17 @@ window.VS = {
       el = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       const fs = s.fontSize || 32;
       const ls = s.letterSpacing || 0;
+      const lh = s.lineHeight || 1.25;
+      const tx = Number.isFinite(s.x) ? s.x : 0;
+      const ty = Number.isFinite(s.y) ? s.y : 0;
+
       el.setAttribute('font-size', fs);
       el.setAttribute('font-weight', s.fontWeight || '400');
       el.setAttribute('font-family', s.fontFamily || "'Noto Sans TC', sans-serif");
+      el.setAttribute('pointer-events', 'all');
+
+      const rawText = (s.text !== undefined && s.text !== null) ? String(s.text) : '輸入文字';
+      const lines = rawText.split(/\r?\n/);
 
       if (s.pathRefId) {
         if (s.letterSpacing) el.setAttribute('letter-spacing', `${s.letterSpacing}px`);
@@ -437,27 +481,39 @@ window.VS = {
         const tp = document.createElementNS('http://www.w3.org/2000/svg', 'textPath');
         tp.setAttribute('href', `#path_def_${s.pathRefId}`);
         tp.setAttribute('startOffset', `${s.pathOffset || 0}%`);
-        tp.textContent = s.text || '路徑文字';
+        tp.textContent = lines.join(' ');
         el.appendChild(tp);
       } else if (s.writingMode === 'vertical-rl') {
-        el.setAttribute('x', s.x);
-        el.setAttribute('y', s.y);
+        el.setAttribute('x', tx);
+        el.setAttribute('y', ty);
         el.setAttribute('text-anchor', 'middle');
-        const chars = Array.from(s.text || '輸入文字');
-        const stepY = fs * 1.12 + ls;
-        chars.forEach((ch, idx) => {
-          const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
-          tspan.setAttribute('x', s.x);
-          tspan.setAttribute('y', s.y + fs * 0.85 + idx * stepY);
-          tspan.textContent = ch;
-          el.appendChild(tspan);
+        const colStepX = fs * lh;
+        const rowStepY = fs * 1.12 + ls;
+        lines.forEach((lineStr, colIdx) => {
+          const colX = tx - colIdx * colStepX;
+          const chars = Array.from(lineStr);
+          chars.forEach((ch, rowIdx) => {
+            const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+            tspan.setAttribute('x', colX);
+            tspan.setAttribute('y', ty + fs * 0.85 + rowIdx * rowStepY);
+            tspan.textContent = ch;
+            el.appendChild(tspan);
+          });
         });
       } else {
         if (s.letterSpacing) el.setAttribute('letter-spacing', `${s.letterSpacing}px`);
-        if (s.textAnchor) el.setAttribute('text-anchor', s.textAnchor);
-        el.setAttribute('x', s.x);
-        el.setAttribute('y', s.y);
-        el.textContent = s.text || '輸入文字';
+        el.setAttribute('text-anchor', s.textAnchor || 'start');
+        el.setAttribute('x', tx);
+        el.setAttribute('y', ty);
+        const lineStepY = fs * lh;
+        lines.forEach((lineStr, idx) => {
+          const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+          tspan.setAttribute('x', tx);
+          tspan.setAttribute('y', ty + idx * lineStepY);
+          // 空行放入零寬空白確保 SVG 不會塌陷該行高度
+          tspan.textContent = lineStr === '' ? '\u200B' : lineStr;
+          el.appendChild(tspan);
+        });
       }
     }
 
@@ -774,8 +830,8 @@ window.VS = {
       }
     });
 
-    document.getElementById('btnZoomIn').addEventListener('click', () => { this.state.zoom = Math.min(8, this.state.zoom * 1.25); this.updateTransform(); });
-    document.getElementById('btnZoomOut').addEventListener('click', () => { this.state.zoom = Math.max(0.1, this.state.zoom * 0.8); this.updateTransform(); });
+    document.getElementById('btnZoomIn').addEventListener('click', () => { this.state.zoom = Math.min(8, state.zoom * 1.25); this.updateTransform(); });
+    document.getElementById('btnZoomOut').addEventListener('click', () => { this.state.zoom = Math.max(0.1, state.zoom * 0.8); this.updateTransform(); });
     document.getElementById('btnZoomFit').addEventListener('click', () => this.centerArtboard());
 
     const inpFill = document.getElementById('inpFillColor');

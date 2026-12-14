@@ -1089,10 +1089,9 @@ window.VS.modules.tools = {
           const hitShape = s.shapes.find(item => item.id === hitId);
           if (!hitShape || hitShape.locked) return;
 
-          // 抗 DOM 重繪雙擊偵測：550ms 內連續兩次點擊同一個文字物件，直接進入編輯模式並阻斷後方重繪
           const now = Date.now();
           if (hitShape.type === 'text' && !e.shiftKey && !e.altKey) {
-            if (this.lastTextClickInfo.id === hitShape.id && (now - this.lastTextClickInfo.time) < 550) {
+            if (this.lastTextClickInfo.id === hitShape.id && (now - this.lastTextClickInfo.time) < 600) {
               this.lastTextClickInfo = { id: null, time: 0 };
               this.dragSession = null;
               if ((!hitShape.groupId && !hitShape.clipGroupId) || s.isolatedGroupId) {
@@ -1106,7 +1105,6 @@ window.VS.modules.tools = {
           } else {
             this.lastTextClickInfo = { id: null, time: 0 };
           }
-
           const sb = this.vs.getShapeBBox(hitShape);
           const scx = sb.x + sb.width / 2, scy = sb.y + sb.height / 2;
           const ownerAb = (s.artboards || []).find(a =>
@@ -1204,25 +1202,22 @@ window.VS.modules.tools = {
         this.vs.renderAll();
         return;
       }
-
+  
       if (activeTool === 'text' && this.vs.modules.typography) {
-        const hitText = this.findTextShapeAt(e.target, pt);
-        if (hitText) {
-          const now = Date.now();
-          if (this.lastTextClickInfo.id === hitText.id && (now - this.lastTextClickInfo.time) < 550) {
+          const hitText = this.findTextShapeAt(e.target, pt);
+          if (hitText) {
             this.lastTextClickInfo = { id: null, time: 0 };
             this.vs.modules.typography.startInlineTextEdit(hitText);
             return;
           }
-          this.lastTextClickInfo = { id: hitText.id, time: now };
-          s.selectedIds = [hitText.id];
-          this.vs.renderAll();
+          const hitId = this.findTopShapeAt(e.target);
+          this.vs.modules.typography.createTextAt(pt, hitId);
           return;
         }
-        const hitId = this.findTopShapeAt(e.target);
-        this.vs.modules.typography.createTextAt(pt, hitId);
-        return;
-      }
+          const hitId = this.findTopShapeAt(e.target);
+          this.vs.modules.typography.createTextAt(pt, hitId);
+          return;
+        }
 
       if (['rect', 'ellipse', 'star', 'line'].includes(activeTool)) {
         const shape = {

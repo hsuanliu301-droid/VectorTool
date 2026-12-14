@@ -1,4 +1,4 @@
-// ===== 專業文字排版、畫布原地編輯（徹底消除底層重影、直排雙擊不重疊、Alt+Enter 換行、Enter 退出）模組 (typography.js) =====
+// ===== 專業文字排版、畫布原地編輯（直排逐欄獨立區塊防摺疊、getScreenCTM 矩陣對齊、Alt+Enter 換欄/換行、Enter 退出）模組 (typography.js) =====
 window.VS.modules.typography = {
   loadedGoogleFonts: new Set(),
   customFontBuffers: {},
@@ -170,7 +170,6 @@ window.VS.modules.typography = {
     document.querySelectorAll('.vs-inline-text-editor').forEach(el => el.remove());
   },
 
-  // 雙重強制隱藏底層 SVG <text> 與所有 <tspan>，徹底避免編輯時與編輯層重疊雙影
   setUnderlyingSvgTextHidden(textId, hidden) {
     if (!this.vs || !this.vs.dom || !this.vs.dom.artworkLayer) return;
     this.vs.dom.artworkLayer.querySelectorAll(`[data-id="${textId}"]`).forEach(el => {
@@ -190,7 +189,7 @@ window.VS.modules.typography = {
     });
   },
 
-  // ===== 比照 Illustrator 的原地文字編輯器（徹底消除底層重影與字元重疊） =====
+  // ===== 原地文字編輯器：直排採用「逐欄獨立區塊」避免瀏覽器 vertical-rl + white-space:pre 摺疊重疊 =====
   startInlineTextEdit(textObj) {
     if (!textObj || textObj.type !== 'text' || textObj.locked) return;
     if (this.activeInlineEditor && this.activeInlineEditor.textId === textObj.id) return;
@@ -207,7 +206,6 @@ window.VS.modules.typography = {
     s.selectedIds = [textObj.id];
     this.vs.renderAll();
 
-    // 在隱藏底層文字前，透過 getScreenCTM() 取得文字藍框在螢幕上的精確位置
     const initialBBox = this.vs.getShapeBBox(textObj);
 
     const canvasBoxToViewportPx = (box) => {
@@ -241,7 +239,62 @@ window.VS.modules.typography = {
     editor.className = 'vs-inline-text-editor';
     editor.setAttribute('contenteditable', 'true');
     editor.setAttribute('spellcheck', 'false');
-    editor.textContent = origText;
+
+    const getVerticalMetrics = (scaleVal) => {
+      const fs = textObj.fontSize || 32;
+      const ls = textObj.letterSpacing || 0;
+      const lh = Math.max(1.0, textObj.lineHeight || 1.25);
+      const scaledFs = Math.max(12, fs * scaleVal);
+      const colStepPx = Math.max(scaledFs, Math.round(scaledFs * lh));
+      const rowStepPx = Math.max(scaledFs, Math.round((fs * 1.12 + ls) * scaleVal));
+      return { scaledFs, colStepPx, rowStepPx };
+    };
+
+    // 為直排文字建立每欄獨立的垂直區塊，徹底避免瀏覽器原生 vertical-rl 多行摺疊重疊
+    const populateEditorLines = (rawStr, scaleVal) => {
+      editor.innerHTML = '';
+      const lines = rawStr.split(/\r?\n/);
+      if (isVertical) {
+        const { scaledFs, colStepPx, rowStepPx } = getVerticalMetrics(scaleVal);
+        lines.forEach(lineStr => {
+          const colDiv = document.createElement('div');
+          colDiv.className = 'vs-v-col';
+          colDiv.style.cssText = `
+            display: inline-block !important;
+            vertical-align: top !important;
+            width: ${colStepPx}px !important;
+            min-height: ${scaledFs}px !important;
+            text-align: center !important;
+            direction: ltr !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          `;
+          const chars = Array.from(lineStr);
+          if (chars.length === 0) {
+            const br = document.createElement('br');
+            colDiv.appendChild(br);
+          } else {
+            chars.forEach(ch => {
+              const chDiv = document.createElement('div');
+              chDiv.textContent = ch;
+              chDiv.style.cssText = `
+                display: block !important;
+                height: ${rowStepPx}px !important;
+                line-height: ${scaledFs}px !important;
+                width: ${colStepPx}px !important;
+                text-align: center !important;
+                margin: 0 !important;
+                padding: 0 !important;
+              `;
+              colDiv.appendChild(chDiv);
+            });
+          }
+          editor.appendChild(colDiv);
+        });
+      } else {
+        editor.textContent = rawStr;
+      }
+    };
 
     const updateEditorGeometry = (useLockedPos = false) => {
       const box = useLockedPos ? initialBBox : this.vs.getShapeBBox(textObj);
@@ -250,10 +303,8 @@ window.VS.modules.typography = {
       const ls = textObj.letterSpacing || 0;
       const lh = Math.max(1.0, textObj.lineHeight || 1.25);
       const scaledFs = Math.max(12, fs * px.scale);
-      const colStepPx = Math.max(scaledFs, Math.round(scaledFs * lh));
 
       if (isVertical) {
-        const compensatedVerticalSpacing = Math.max(0, (0.12 * fs + ls) * px.scale);
         const minColW = Math.round(px.width) + 6;
         const minColH = Math.max(scaledFs * 1.5, Math.round(px.height) + 4);
         const rightEdge = lockedScreenRect.left + lockedScreenRect.width + 3;
@@ -265,8 +316,7 @@ window.VS.modules.typography = {
         editor.style.minWidth = `${minColW}px`;
         editor.style.height = 'auto';
         editor.style.minHeight = `${minColH}px`;
-        editor.style.lineHeight = `${colStepPx}px`;
-        editor.style.letterSpacing = `${compensatedVerticalSpacing}px`;
+        editor.style.letterSpacing = '0px';
       } else {
         const boxW = Math.max(scaledFs * 1.5, Math.round(px.width) + 12);
         const boxH = Math.max(scaledFs * 1.25, Math.round(px.height) + 6);
@@ -278,7 +328,7 @@ window.VS.modules.typography = {
         editor.style.minWidth = `${boxW}px`;
         editor.style.height = 'auto';
         editor.style.minHeight = `${boxH}px`;
-        editor.style.lineHeight = `${colStepPx}px`;
+        editor.style.lineHeight = `${Math.round(scaledFs * lh)}px`;
         editor.style.letterSpacing = `${ls * px.scale}px`;
       }
 
@@ -292,11 +342,9 @@ window.VS.modules.typography = {
       display: block !important;
       font-family: ${textObj.fontFamily || "'Noto Sans TC', sans-serif"};
       font-weight: ${textObj.fontWeight || '400'};
-      writing-mode: ${isVertical ? 'vertical-rl' : 'horizontal-tb'};
-      -webkit-writing-mode: ${isVertical ? 'vertical-rl' : 'horizontal-tb'};
-      text-orientation: upright;
-      -webkit-text-orientation: upright;
-      text-align: ${isVertical ? 'start' : (textObj.textAnchor === 'middle' ? 'center' : (textObj.textAnchor === 'end' ? 'right' : 'left'))};
+      writing-mode: horizontal-tb !important;
+      direction: ${isVertical ? 'rtl' : 'ltr'} !important;
+      text-align: ${isVertical ? 'right' : (textObj.textAnchor === 'middle' ? 'center' : (textObj.textAnchor === 'end' ? 'right' : 'left'))};
       color: ${textObj.fill && textObj.fill !== 'none' ? textObj.fill : '#111111'};
       caret-color: #2680eb;
       background: transparent !important;
@@ -309,10 +357,11 @@ window.VS.modules.typography = {
       cursor: text;
       user-select: text !important;
       -webkit-user-select: text !important;
-      white-space: pre !important;
+      white-space: ${isVertical ? 'nowrap' : 'pre'} !important;
       overflow: visible !important;
     `;
 
+    populateEditorLines(origText, lockedScreenRect.scale);
     updateEditorGeometry(true);
     viewport.appendChild(editor);
 
@@ -327,6 +376,12 @@ window.VS.modules.typography = {
     } catch (_) {}
 
     const readPlainText = () => {
+      if (isVertical) {
+        const cols = Array.from(editor.querySelectorAll('.vs-v-col'));
+        if (cols.length > 0) {
+          return cols.map(col => (col.textContent || '').replace(/\r?\n/g, '')).join('\n');
+        }
+      }
       return (editor.innerText || editor.textContent || '').replace(/\r\n/g, '\n').replace(/\n$/, '');
     };
 
@@ -381,7 +436,13 @@ window.VS.modules.typography = {
     editor.addEventListener('paste', (e) => {
       e.preventDefault();
       const plain = (e.clipboardData || window.clipboardData).getData('text/plain');
-      document.execCommand('insertText', false, plain);
+      if (isVertical) {
+        const merged = readPlainText() + plain;
+        populateEditorLines(merged, lockedScreenRect.scale);
+        editor.dispatchEvent(new Event('input'));
+      } else {
+        document.execCommand('insertText', false, plain);
+      }
     });
 
     editor.addEventListener('keydown', (e) => {
@@ -398,7 +459,34 @@ window.VS.modules.typography = {
       if (e.key === 'Enter') {
         e.preventDefault();
         if (e.altKey) {
-          document.execCommand('insertText', false, '\n');
+          if (isVertical) {
+            const { scaledFs, colStepPx } = getVerticalMetrics(lockedScreenRect.scale);
+            const newCol = document.createElement('div');
+            newCol.className = 'vs-v-col';
+            newCol.style.cssText = `
+              display: inline-block !important;
+              vertical-align: top !important;
+              width: ${colStepPx}px !important;
+              min-height: ${scaledFs}px !important;
+              text-align: center !important;
+              direction: ltr !important;
+              margin: 0 !important;
+              padding: 0 !important;
+            `;
+            const br = document.createElement('br');
+            newCol.appendChild(br);
+            editor.appendChild(newCol);
+
+            const range = document.createRange();
+            range.setStart(newCol, 0);
+            range.collapse(true);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            editor.dispatchEvent(new Event('input'));
+          } else {
+            document.execCommand('insertText', false, '\n');
+          }
         } else {
           clearTimeout(outsideTimer);
           commit(true);
